@@ -92,7 +92,9 @@ object OcrEngine {
         autoDefault: Script = Script.JAPANESE,
         throwOnFailure: Boolean = false
     ): List<Line> {
-        val client = when (scriptFor(sourceLang, autoDefault)) {
+        val fallback = if (sourceLang == "auto") Script.entries.getOrNull(Experience.script - 1) ?: autoDefault
+            else autoDefault
+        val client = when (scriptFor(sourceLang, fallback)) {
             Script.CHINESE -> chineseRecognizer
             Script.JAPANESE -> japaneseRecognizer
             Script.KOREAN -> koreanRecognizer

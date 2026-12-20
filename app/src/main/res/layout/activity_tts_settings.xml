@@ -3,7 +3,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
     <!-- M3 TopAppBar（v1.19.0）：替代原来手写的"返回"文字按钮 + 标题 TextView -->
@@ -181,7 +180,7 @@
                         android:layout_height="wrap_content"
                         android:minWidth="46dp"
                         android:gravity="end"
-                        android:text="1.0×"
+
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -215,7 +214,7 @@
                         android:layout_height="wrap_content"
                         android:minWidth="46dp"
                         android:gravity="end"
-                        android:text="1.0"
+
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
                 </LinearLayout>

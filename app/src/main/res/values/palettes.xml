@@ -1,0 +1,145 @@
+<resources>
+    <style name="PaletteJade" parent="HeroJade">
+    </style>
+
+    <style name="PaletteOcean" parent="HeroOcean">
+        <item name="colorPrimary">#145CA8</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#C9DCF2</item>
+        <item name="colorOnPrimaryContainer">#041B36</item>
+        <item name="colorPrimaryInverse">#83A9D4</item>
+        <item name="colorSecondary">#434F5D</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#DAE2EC</item>
+        <item name="colorOnSecondaryContainer">#15273B</item>
+        <item name="android:colorBackground">#F5F6F8</item>
+        <item name="android:windowBackground">#F5F6F8</item>
+        <item name="colorOnBackground">#161F2A</item>
+        <item name="colorSurface">#F5F6F8</item>
+        <item name="colorOnSurface">#161F2A</item>
+        <item name="colorSurfaceVariant">#E3E6EA</item>
+        <item name="colorOnSurfaceVariant">#545C66</item>
+        <item name="colorSurfaceInverse">#28303A</item>
+        <item name="colorOnSurfaceInverse">#E9EEF3</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainer">#ECEFF2</item>
+        <item name="colorSurfaceContainerHigh">#E3E6EA</item>
+        <item name="colorSurfaceContainerHighest">#D9DEE3</item>
+        <item name="colorOutline">#747D87</item>
+        <item name="colorOutlineVariant">#DCE0E5</item>
+    </style>
+
+    <style name="PaletteIris" parent="HeroIris">
+        <item name="colorPrimary">#6541B5</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#D8C9F2</item>
+        <item name="colorOnPrimaryContainer">#160436</item>
+        <item name="colorPrimaryInverse">#A183D4</item>
+        <item name="colorSecondary">#4D435D</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#E0DAEC</item>
+        <item name="colorOnSecondaryContainer">#23153B</item>
+        <item name="android:colorBackground">#F6F5F8</item>
+        <item name="android:windowBackground">#F6F5F8</item>
+        <item name="colorOnBackground">#1D162A</item>
+        <item name="colorSurface">#F6F5F8</item>
+        <item name="colorOnSurface">#1D162A</item>
+        <item name="colorSurfaceVariant">#E5E3EA</item>
+        <item name="colorOnSurfaceVariant">#5A5466</item>
+        <item name="colorSurfaceInverse">#2E283A</item>
+        <item name="colorOnSurfaceInverse">#EDE9F3</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainer">#EEECF2</item>
+        <item name="colorSurfaceContainerHigh">#E5E3EA</item>
+        <item name="colorSurfaceContainerHighest">#DDD9E3</item>
+        <item name="colorOutline">#7B7487</item>
+        <item name="colorOutlineVariant">#DFDCE5</item>
+    </style>
+
+    <style name="PaletteRose" parent="HeroRose">
+        <item name="colorPrimary">#A53360</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#F2C9D5</item>
+        <item name="colorOnPrimaryContainer">#360413</item>
+        <item name="colorPrimaryInverse">#D4839B</item>
+        <item name="colorSecondary">#5D434B</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#ECDADF</item>
+        <item name="colorOnSecondaryContainer">#3B1520</item>
+        <item name="android:colorBackground">#F8F5F6</item>
+        <item name="android:windowBackground">#F8F5F6</item>
+        <item name="colorOnBackground">#2A161C</item>
+        <item name="colorSurface">#F8F5F6</item>
+        <item name="colorOnSurface">#2A161C</item>
+        <item name="colorSurfaceVariant">#EAE3E5</item>
+        <item name="colorOnSurfaceVariant">#665459</item>
+        <item name="colorSurfaceInverse">#3A282D</item>
+        <item name="colorOnSurfaceInverse">#F3E9EC</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainer">#F2ECEE</item>
+        <item name="colorSurfaceContainerHigh">#EAE3E5</item>
+        <item name="colorSurfaceContainerHighest">#E3D9DC</item>
+        <item name="colorOutline">#87747A</item>
+        <item name="colorOutlineVariant">#E5DCDF</item>
+    </style>
+
+    <style name="PaletteAmber" parent="HeroAmber">
+        <item name="colorPrimary">#994715</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#F2D9C9</item>
+        <item name="colorOnPrimaryContainer">#361804</item>
+        <item name="colorPrimaryInverse">#D4A383</item>
+        <item name="colorSecondary">#5D4D43</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#ECE1DA</item>
+        <item name="colorOnSecondaryContainer">#3B2415</item>
+        <item name="android:colorBackground">#F8F6F5</item>
+        <item name="android:windowBackground">#F8F6F5</item>
+        <item name="colorOnBackground">#2A1E16</item>
+        <item name="colorSurface">#F8F6F5</item>
+        <item name="colorOnSurface">#2A1E16</item>
+        <item name="colorSurfaceVariant">#EAE6E3</item>
+        <item name="colorOnSurfaceVariant">#665B54</item>
+        <item name="colorSurfaceInverse">#3A2F28</item>
+        <item name="colorOnSurfaceInverse">#F3EDE9</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainer">#F2EEEC</item>
+        <item name="colorSurfaceContainerHigh">#EAE6E3</item>
+        <item name="colorSurfaceContainerHighest">#E3DDD9</item>
+        <item name="colorOutline">#877C74</item>
+        <item name="colorOutlineVariant">#E5E0DC</item>
+    </style>
+
+    <style name="PaletteSlate" parent="HeroSlate">
+        <item name="colorPrimary">#45586E</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#D8DCE3</item>
+        <item name="colorOnPrimaryContainer">#171C23</item>
+        <item name="colorPrimaryInverse">#A1A9B6</item>
+        <item name="colorSecondary">#4D4F53</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#E1E2E5</item>
+        <item name="colorOnSecondaryContainer">#23272D</item>
+        <item name="android:colorBackground">#F6F6F7</item>
+        <item name="android:windowBackground">#F6F6F7</item>
+        <item name="colorOnBackground">#1D1F23</item>
+        <item name="colorSurface">#F6F6F7</item>
+        <item name="colorOnSurface">#1D1F23</item>
+        <item name="colorSurfaceVariant">#E6E6E7</item>
+        <item name="colorOnSurfaceVariant">#5B5C5F</item>
+        <item name="colorSurfaceInverse">#2F3033</item>
+        <item name="colorOnSurfaceInverse">#EDEEEF</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainer">#EEEFF0</item>
+        <item name="colorSurfaceContainerHigh">#E6E6E7</item>
+        <item name="colorSurfaceContainerHighest">#DDDEDF</item>
+        <item name="colorOutline">#7B7D80</item>
+        <item name="colorOutlineVariant">#DFE0E2</item>
+    </style>
+
+</resources>

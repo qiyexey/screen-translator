@@ -25,7 +25,7 @@ import com.hunter.screentranslator.util.EdgeToEdge
  * v1.13.0 首次引导。
  *
  * **设计取向：这不是"看一遍的介绍"，而是"把权限开好的向导"。**
- * 这个 App 不给无障碍 + 悬浮窗就完全不能用，所以每一步都带一个能直接跳去开权限的按钮，
+ * 跨应用阅读需要无障碍与悬浮窗。手动翻译可跳过引导，
  * 并在回到本页时**实时回报当前状态**（已开 / 未开）—— 用户不必自己判断"我到底开好了没"。
  *
  * **只自动出现一次**：跳过与走完都会置 `App.prefs.onboardingDone`。
@@ -37,7 +37,7 @@ class OnboardingActivity : BaseActivity() {
     private enum class Status { NONE, ACCESSIBILITY, OVERLAY, BATTERY, ENGINE_KEY }
 
     private class Step(
-        val emoji: String,
+        val icon: Int,
         val title: String,
         val body: String,
         val status: Status = Status.NONE,
@@ -46,7 +46,9 @@ class OnboardingActivity : BaseActivity() {
     )
 
     private lateinit var tvStep: TextView
-    private lateinit var tvEmoji: TextView
+    private lateinit var illustration: android.widget.ImageView
+    private lateinit var progress: com.google.android.material.progressindicator.LinearProgressIndicator
+    private lateinit var scroll: ScrollView
     private lateinit var tvTitle: TextView
     private lateinit var tvBody: TextView
     private lateinit var tvStatus: TextView
@@ -75,34 +77,22 @@ class OnboardingActivity : BaseActivity() {
 
     private fun buildSteps(): List<Step> = listOf(
         Step(
-            emoji = "🌐",
+            icon = R.drawable.ic_live_languages,
             title = "欢迎使用屏幕翻译",
-            body = "读取屏幕上的外文，用 AI 翻译给你看。\n\n" +
-                    "六种用法：\n" +
-                    "⚽ 悬浮球拖到文字上松手\n" +
-                    "🔲 双击悬浮球框选整块区域\n" +
-                    "⌨️ 输入框里打字\n" +
-                    "🎤 对着手机说话\n" +
-                    "🖼 截屏后选区域\n" +
-                    "📷 拍照：点哪一行就译哪一行\n\n" +
-                    "下面用几步把权限开好，之后就能用了。"
+            body = "在外文页面上直接阅读译文，原来的按钮仍然可以点，页面也能照常滚动。\n\n长按悬浮球进入沉浸翻译。阅读、聊天回复和双语字幕都能在翻译中心设置。\n\n只想翻译文字、图片或语音？可以跳过设置，稍后再开启跨应用功能。"
         ),
         Step(
-            emoji = "👁",
-            title = "① 开启无障碍服务",
-            body = "这是核心权限 —— 只有它才能读取屏幕上显示的文字，其他翻译方式都建立在它之上。\n\n" +
-                    "路径：系统设置 → 无障碍 → 已安装的服务 → 屏幕翻译 → 打开\n\n" +
-                    "Android 13 及以上，侧载安装的 App 可能提示「因安全原因无法使用」，" +
-                    "需要先到 系统设置 → 应用 → 屏幕翻译 → 右上角 ⋮ → 「允许受限设置」。",
+            icon = R.drawable.ic_shield,
+            title = "阅读其他应用的文字",
+            body = "沉浸阅读需要读取当前页面的文字。翻译草稿时，只有在你预览并确认替换后，应用才会改写输入框。\n\n云端翻译会将原文发送到所选引擎，请避开敏感页面。你也可以在翻译中心选择本地模型。\n\n在系统无障碍设置中找到本应用并开启服务。",
             status = Status.ACCESSIBILITY,
             actionLabel = "去开启无障碍",
             onAction = { act -> act.openAccessibilitySettings() }
         ),
         Step(
-            emoji = "⚽",
-            title = "② 授予悬浮窗权限",
-            body = "悬浮球和翻译结果面板都是以「悬浮窗」形式显示在别的应用上面的。\n\n" +
-                    "没有这个权限，翻译照样能跑，但你**看不到任何结果**。",
+            icon = R.drawable.ic_tile_ball,
+            title = "在屏幕上显示译文",
+            body = "悬浮球可以在其他应用中快速翻译。实时字幕和翻译面板也需要悬浮窗权限。\n\n文字输入和相册翻译不受影响。",
             status = Status.OVERLAY,
             actionLabel = "去授权悬浮窗",
             onAction = { act ->
@@ -115,26 +105,17 @@ class OnboardingActivity : BaseActivity() {
             }
         ),
         Step(
-            emoji = "🔋",
-            title = "③ 防止服务被杀（推荐）",
-            body = "各家 ROM 会在后台清理服务，导致无障碍掉线、悬浮球消失、翻译时好时坏。\n\n" +
-                    "把它加入电池优化白名单能显著减少掉线。国产 ROM 往往还需要手动加白名单，" +
-                    "具体路径见 设置 → 权限与保活。",
+            icon = R.drawable.ic_bolt,
+            title = "保持后台运行",
+            body = "如果悬浮球经常消失，可以在系统电池设置中允许应用后台运行。\n\n此项可跳过，之后可在「设置」的权限页面调整。",
             status = Status.BATTERY,
-            actionLabel = "设置忽略电池优化",
-            onAction = { act -> act.requestIgnoreBatteryOptimizations() }
+            actionLabel = "打开电池优化设置",
+            onAction = { act -> act.openBatterySettings() }
         ),
         Step(
-            emoji = "🔑",
-            title = "④ 配置翻译引擎",
-            body = "默认引擎是「必应网页版」：免费、免密钥，装好就能翻文字。\n\n" +
-                    "⚠️ 它走的是必应网页自用接口，随时可能失效，而且不能直接翻图片" +
-                    "（图片会先用本机 OCR 认字再翻）。想长期稳定，换一家正式引擎并填密钥，" +
-                    "国内可直连、且带免费额度的：\n\n" +
-                    "· 智谱 GLM-4-Flash —— 免费调用\n" +
-                    "· 百度翻译 —— 每月 5 万字符\n" +
-                    "· 彩云小译 —— 新用户 100 万字\n\n" +
-                    "也可以填任意 OpenAI 兼容的中转地址。",
+            icon = R.drawable.ic_translate,
+            title = "选择翻译引擎",
+            body = "本应用不含任何内置密钥。默认使用免密钥的必应网页版，图片会先在本机识别文字。\n\n网页接口可能失效。你可以选择其他翻译服务并填写自己的密钥，或在翻译中心管理腾讯离线模型。",
             status = Status.ENGINE_KEY,
             actionLabel = "去设置引擎",
             onAction = { act ->
@@ -142,15 +123,9 @@ class OnboardingActivity : BaseActivity() {
             }
         ),
         Step(
-            emoji = "🎉",
-            title = "⑤ 开始使用",
-            body = "悬浮球的手势：\n\n" +
-                    "⚽ 拖动 → 拖到文字上松手，翻译该处\n" +
-                    "👆 单击 → 收起 / 展开结果面板\n" +
-                    "🔲 双击 → 框选整块区域翻译\n" +
-                    "⌨️ 长按 → 进入输入翻译\n" +
-                    "📷 三击 → 拍照翻译（点哪行译哪行）\n\n" +
-                    "其余设置都在主页的「⚙️ 设置」里。"
+            icon = R.drawable.ic_live_languages,
+            title = "准备好了",
+            body = "在首页选择语言，点「沉浸翻译」开启快捷菜单。切到外文应用后，长按悬浮球选择翻译方式。\n\n单击「原」恢复页面，双击悬浮球框选文字，三击打开图片翻译。\n\n在翻译中心可以为常用应用单独设置阅读和回复语言。"
         )
     )
 
@@ -158,8 +133,14 @@ class OnboardingActivity : BaseActivity() {
 
     private fun render() {
         val s = steps[index]
-        tvStep.text = "第 ${index + 1} / ${steps.size} 步"
-        tvEmoji.text = s.emoji
+        tvStep.text = getString(R.string.onboarding_progress, index + 1, steps.size)
+        progress.setProgressCompat(index + 1, true)
+        scroll.scrollTo(0, 0)
+        illustration.setImageResource(s.icon)
+        val large = s.icon == R.drawable.ic_live_languages
+        illustration.imageTintList = if (large) null else android.content.res.ColorStateList.valueOf(themeColor(R.attr.heroAccent))
+        val inset = dp(if (large) 16 else 40)
+        illustration.setPadding(inset, inset, inset, inset)
         tvTitle.text = s.title
         tvBody.text = s.body
         if (s.actionLabel != null && s.onAction != null) {
@@ -177,7 +158,7 @@ class OnboardingActivity : BaseActivity() {
 
     private fun renderStatus() {
         val ok = resColor(R.color.md_success)
-        val bad = themeColor(com.google.android.material.R.attr.colorError)
+        val bad = themeColor(androidx.appcompat.R.attr.colorError)
         val warn = resColor(R.color.md_warning)
 
         when (steps[index].status) {
@@ -189,8 +170,7 @@ class OnboardingActivity : BaseActivity() {
                 if (on) App.prefs.accessibilityEverOn = true
             }
             Status.OVERLAY -> {
-                val on = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-                        Settings.canDrawOverlays(this)
+                val on = Settings.canDrawOverlays(this)
                 tvStatus.visibility = View.VISIBLE
                 tvStatus.text = if (on) "✅ 悬浮窗权限已授权" else "❌ 尚未授权"
                 tvStatus.setTextColor(if (on) ok else bad)
@@ -210,7 +190,7 @@ class OnboardingActivity : BaseActivity() {
                 tvStatus.text = when {
                     filled -> "✅ 已配置「${engine.displayName}」"
                     engine == TranslationEngine.HYMT_LOCAL ->
-                        "❌ 本地模型还没下载（设置 → 翻译引擎 → 腾讯 Hy-MT2）"
+                        "❌ 本地模型还没下载（设置 → 翻译引擎 → 腾讯 Hy-MT）"
                     else -> "❌ 还不能翻译：${(App.prefs.readiness(engine) as? EngineReadiness.NotReady)?.reason ?: "还没配置"}"
                 }
                 tvStatus.setTextColor(if (filled) ok else bad)
@@ -264,25 +244,30 @@ class OnboardingActivity : BaseActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(16))
-            setBackgroundColor(resColor(R.color.bg_primary))
+            setBackgroundColor(themeColor(com.google.android.material.R.attr.colorSurface))
         }
 
         tvStep = TextView(this).apply {
             textSize = 12f
-            setTextColor(resColor(R.color.text_secondary))
+            setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
         }
         root.addView(tvStep)
+        progress = com.google.android.material.progressindicator.LinearProgressIndicator(this).apply {
+            max = steps.size
+            trackCornerRadius = dp(2)
+        }
+        root.addView(progress, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(10) })
 
         val card = MaterialCardView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            ).apply { topMargin = dp(10) }
-            radius = dp(12).toFloat()
+            ).apply { topMargin = dp(22) }
+            radius = dp(26).toFloat()
             cardElevation = 0f
-            setCardBackgroundColor(resColor(R.color.bg_card))
+            setCardBackgroundColor(themeColor(com.google.android.material.R.attr.colorSurfaceContainerLow))
         }
 
-        val scroll = ScrollView(this).apply {
+        scroll = ScrollView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             )
@@ -292,19 +277,22 @@ class OnboardingActivity : BaseActivity() {
             setPadding(dp(18), dp(18), dp(18), dp(18))
         }
 
-        tvEmoji = TextView(this).apply { textSize = 40f }
-        inner.addView(tvEmoji)
+        illustration = android.widget.ImageView(this).apply {
+            setBackgroundResource(R.drawable.bg_live_feature)
+        }
+        inner.addView(illustration, LinearLayout.LayoutParams(-1, dp(156)))
 
         tvTitle = TextView(this).apply {
-            textSize = 20f
-            setTextColor(resColor(R.color.text_primary))
-            setPadding(0, dp(10), 0, 0)
+            textSize = 24f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface))
+            setPadding(0, dp(22), 0, 0)
         }
         inner.addView(tvTitle)
 
         tvBody = TextView(this).apply {
-            textSize = 14f
-            setTextColor(resColor(R.color.text_secondary))
+            textSize = 16f
+            setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
             setLineSpacing(dp(4).toFloat(), 1f)
             setPadding(0, dp(12), 0, 0)
         }
@@ -338,6 +326,8 @@ class OnboardingActivity : BaseActivity() {
             ).apply { topMargin = dp(14) }
         }
         val btnSkip = MaterialButton(this).apply {
+            backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            setTextColor(themeColor(androidx.appcompat.R.attr.colorPrimary))
             text = "跳过"
             textSize = 13f
             setOnClickListener { complete() }
@@ -349,6 +339,8 @@ class OnboardingActivity : BaseActivity() {
         })
 
         btnPrev = MaterialButton(this).apply {
+            backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            setTextColor(themeColor(androidx.appcompat.R.attr.colorPrimary))
             text = "‹ 上一步"
             textSize = 13f
             setOnClickListener {

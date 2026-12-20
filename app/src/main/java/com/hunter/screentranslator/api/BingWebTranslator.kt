@@ -131,7 +131,7 @@ class BingWebTranslator(
 
     private fun post(path: String, text: String, to: String, from: String, s: Session): String {
         val body = FormBody.Builder()
-            .add("fromLang", from)
+            .add(if (path == LOOKUP_PATH) "from" else "fromLang", from)
             .add("text", text)
             .add("to", to)
             .add("token", s.token)

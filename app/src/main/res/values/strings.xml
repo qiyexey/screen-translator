@@ -1,7 +1,6 @@
 <resources>
     <string name="live_translate_retry">立即重试</string>
     <string name="app_name">屏幕翻译</string>
-    <string name="accessibility_service_label">屏幕翻译</string>
     <string name="accessibility_service_desc">读取屏幕上显示的文字内容，并发送给AI翻译引擎进行实时翻译。支持划词翻译与悬浮球定点翻译。仅在用户启用时工作。</string>
     <string name="process_text_label">🌐 翻译</string>
 
@@ -35,7 +34,6 @@
     <!-- 命名：单页独占 → <布局简称>_<id|序号>；多页共用 → common_<id|序号>。 -->
 
     <!-- activity_about.xml -->
-    <string name="common_btn_back">‹ 返回</string>
 
     <!-- activity_asr_settings.xml -->
     <string name="common_btn_save">保存</string>
@@ -76,7 +74,7 @@
     <string name="common_t09">透明度</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_t01">1. 先配好一个支持视觉的引擎（DeepSeek / OpenAI / Claude / 通义 / GLM / 豆包）；普通翻译引擎只有文字通道，送不了图。\n\n2. 点「开始实时翻译」→ 系统弹一次屏幕捕获授权（Android 14+ 每次会话都会弹，平台规定，绕不过）。\n\n3. 切到游戏/模拟器，从通知栏点「🔲 框选区域」，在游戏文字框上拖一个框。\n\n4. 之后画面里的文字一变就会被翻译，译文直接压在原文位置上。\n\n5. 从通知栏可暂停 / 停止；「已翻译 N 次」就是当前消耗的请求数。</string>
+    <string name="live_translate_t01">开启实时翻译并同意系统捕获后，切换到要阅读的应用。从通知栏点「框选区域」，选中一段文字。画面变化时会自动更新译文。</string>
 
     <!-- activity_asr_settings.xml -->
     <string name="asr_settings_t01">API Key（OpenAI 兼容 / Whisper，自建服务可留空）</string>
@@ -91,20 +89,20 @@
     <string name="settings_t01">Whisper 转写接口配置</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_t02">• 视觉模型每轮请求有 1~3 秒延迟，所以剧情、对话、菜单够用，实时比赛里一闪而过的提示会跟不上。\n\n• 每次请求都计费。默认参数下，静止画面不会产生请求；请留意通知里的次数。\n\n• 只能用「支持视觉」的引擎；纯文本引擎会直接报错。\n\n• 屏幕旋转后选区会失效，需要重新框选（会提示）。\n\n• 设为 FLAG_SECURE 的应用（部分银行/流媒体）无法捕获，画面会是黑的。</string>
+    <string name="live_translate_t02">纯文本引擎先在本机识别文字，视觉引擎可直接处理选区图片。云端请求可能计费。旋转屏幕后可能需要重新框选，受保护内容无法截图。</string>
 
     <!-- activity_translate_input.xml -->
-    <string name="translate_input_t01">⌨️ 输入翻译</string>
+    <string name="translate_input_t01">文字翻译</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_btn_pause">⏸ 暂停</string>
-    <string name="live_translate_btn_stop">⏹ 停止</string>
+    <string name="live_translate_btn_pause">暂停</string>
+    <string name="live_translate_btn_stop">停止翻译</string>
 
     <!-- activity_voice_translate.xml -->
     <string name="voice_translate_tv_status">● 待机</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_btn_drag">✋ 拖动调整译文框位置</string>
+    <string name="live_translate_btn_drag">调整译文框位置</string>
 
     <!-- activity_engine_settings.xml -->
     <string name="engine_settings_t05">上下文长度</string>
@@ -162,7 +160,7 @@
     <string name="about_t01">四种用法：\n\n⚽ 悬浮球：把绿球拖到想翻译的文字上松手，即翻译该处；单击球收起/展开结果面板\n\n🔲 框选翻译：双击悬浮球进入框选模式，在屏幕上拖出矩形框，松手即翻译框内全部文字（单击空白处取消）\n\n🌐 划词翻译：任意应用里长按选中文字，0.5 秒后自动翻译（部分应用需从菜单选「🌐 翻译」）\n\n📋 复制即翻译：开启后，长按复制文字立即翻译\n\n其余步骤：\n1. 开启「无障碍服务」和「悬浮窗权限」\n2. 填写任一翻译引擎的密钥后保存\n3. 打开任意含外文的应用即可</string>
 
     <!-- activity_permission.xml -->
-    <string name="permission_t01">国产手机还需手动加白名单：小米→应用设置→省电策略→无限制；华为→电池→应用启动管理→关闭自动管理；OPPO/vivo→电池→应用耗电管理→允许后台运行。设置后无障碍就不会再掉线</string>
+    <string name="permission_t01">如果悬浮球经常消失，请在系统电池设置中允许本应用在后台运行。</string>
 
     <!-- activity_main.xml -->
     <string name="main_btn_image_translate_content_description">图片翻译</string>
@@ -172,7 +170,7 @@
     <string name="engine_settings_t09">在 console.anthropic.com 获取。大陆网络需自备访问条件</string>
     <string name="engine_settings_t10">在 deepl.com 注册 DeepL API 免费计划获取。新的 Developer 计划共 100 万字符（一次性额度，用完不重置）；key 以 :fx 结尾自动走免费端点</string>
     <string name="engine_settings_t11">在 fanyi-api.baidu.com 注册获取。标准版每月 5 万字符免费，国内直连</string>
-    <string name="engine_settings_t12">在 open.bigmodel.cn 获取。glm-4-flash 免费调用，国内直连</string>
+    <string name="engine_settings_t12">5.3 Flash 支持直接读图，按量计费。4.7 Flash 使用本机 OCR，仅发送文字。切换后请保存。</string>
     <string name="engine_settings_t13">在 platform.caiyunapp.com 申请。新用户 100 万字免费额度，国内直连</string>
     <string name="engine_settings_t14">在阿里云百炼平台获取 Key，国内直连。新用户有免费 Token 额度</string>
 
@@ -199,7 +197,6 @@
     <string name="live_translate_tv_roi_status">尚未框选</string>
 
     <!-- activity_main.xml -->
-    <string name="main_t01">屏幕翻译</string>
 
     <!-- activity_live_translate.xml -->
     <string name="live_translate_t06">已知限制（如实说明）</string>
@@ -236,7 +233,6 @@
     <string name="trigger_settings_t05">悬浮球（拖到文字上松手即翻译）</string>
 
     <!-- activity_main.xml -->
-    <string name="main_t02">悬浮窗 </string>
 
     <!-- activity_permission.xml -->
     <string name="permission_t02">悬浮窗权限</string>
@@ -245,18 +241,16 @@
     <string name="trigger_settings_t06">所有页面自动翻译整屏：干扰大、费 API，慎开</string>
 
     <!-- activity_main.xml -->
-    <string name="main_btn_live_translate">打开</string>
     <string name="main_btn_camera_translate_content_description">拍照翻译</string>
 
     <!-- activity_engine_settings.xml -->
-    <string name="engine_settings_t18">换量化档后会自动重新加载；模型闲置 5 分钟或系统内存吃紧时会自动卸载。</string>
+    <string name="engine_settings_t18">首次推荐 Hy-MT3 Q4。旧版文件会保留，切换后请下载对应模型。闲置 5 分钟或内存吃紧时自动卸载。</string>
     <string name="engine_settings_t19">推理线程</string>
 
     <!-- activity_trigger_settings.xml -->
     <string name="trigger_settings_t07">推荐：翻哪拖哪，不打扰</string>
 
     <!-- activity_main.xml -->
-    <string name="main_t03">无障碍 </string>
 
     <!-- activity_settings.xml -->
     <string name="settings_t04">无障碍、悬浮窗、防杀后台</string>
@@ -275,7 +269,7 @@
 
     <!-- activity_live_translate.xml -->
     <string name="live_translate_iv_last_crop_content_description">最近一次送出的图片</string>
-    <string name="live_translate_t08">最近一次送出的图（模型真正看到的）</string>
+    <string name="live_translate_t08">上次识别区域</string>
 
     <!-- activity_tts_settings.xml -->
     <string name="tts_settings_t02">朗读内容</string>
@@ -293,7 +287,6 @@
     <string name="live_translate_tv_run_status">未运行</string>
 
     <!-- activity_main.xml -->
-    <string name="main_btn_permission">权限与保活 ›</string>
 
     <!-- activity_permission.xml -->
     <string name="permission_t04">权限配置</string>
@@ -303,26 +296,25 @@
 
     <!-- activity_engine_settings.xml -->
     <string name="engine_settings_t22">模型/接入点 ID（ep-xxx，方舟控制台创建）</string>
-    <string name="engine_settings_t23">模型名 (默认 deepseek-chat)</string>
+    <string name="engine_settings_t23">模型名 (默认 deepseek-flash)</string>
     <string name="engine_settings_t24">模型在手机 CPU 上推理，译文不出设备。代价：比云端慢（首句还要多等几秒加载模型）、更耗电 —— 它是离线兜底，不是更快的那条路。\n\n图片翻译用不了它（纯文本模型），会自动走「本机 OCR 认字 → 本地翻译」。</string>
     <string name="engine_settings_tv_hy_mt_status">模型状态：未下载</string>
-    <string name="engine_settings_t25">模型（默认 claude-3-5-haiku，便宜快速）</string>
-    <string name="engine_settings_t26">模型（默认 glm-4-flash，免费）</string>
-    <string name="engine_settings_t27">模型（默认 gpt-4o-mini）</string>
-    <string name="engine_settings_t28">模型（默认 qwen-plus，可选 qwen-turbo/qwen-max）</string>
+    <string name="engine_settings_t25">模型（默认 Claude Haiku 5.5）</string>
+    <string name="engine_settings_t26">模型（默认 glm-5.3-flash）</string>
+    <string name="engine_settings_t27">模型（默认 gpt-6-luna）</string>
+    <string name="engine_settings_t28">模型（默认 qwen3.7-plus）</string>
 
     <!-- activity_asr_settings.xml -->
     <string name="asr_settings_t03">模型（默认 whisper-1）</string>
 
     <!-- activity_engine_settings.xml -->
     <string name="engine_settings_tv_api_key_help">没有 API Key？点击前往 platform.deepseek.com 获取</string>
-    <string name="engine_settings_btn_test_translate">测试翻译（真调 API 验证 Key）</string>
+    <string name="engine_settings_btn_test_translate">测试当前引擎并测速</string>
 
     <!-- activity_translate_input.xml -->
     <string name="translate_input_btn_clear">清空</string>
 
     <!-- activity_main.xml -->
-    <string name="main_t04">游戏 / 模拟器：画面一出新文字就翻，译文贴在画面上。配「必应网页」引擎可走本机 OCR + 免费翻译。</string>
 
     <!-- activity_engine_settings.xml -->
     <string name="engine_settings_t29">火山引擎方舟平台创建推理接入点后，填 ep- 开头的接入点 ID。国内直连</string>
@@ -332,7 +324,7 @@
     <string name="voice_translate_tv_heard">点下方按钮开始，对着手机说话即可\n\n支持连续听写：停顿换气时出译文</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_t09">点这里会先退到后台，你在游戏画面上拖出文字框即可。运行中也可以直接从通知栏点「框选区域」，不用切出游戏。</string>
+    <string name="live_translate_t09">在目标应用中，从通知栏选择「框选区域」，沿文字边缘拖动即可。</string>
 
     <!-- activity_tts_settings.xml -->
     <string name="tts_settings_t04">用系统语音引擎朗读。翻译结果面板上也会出现「🔊」按钮，长按它可快速切换朗读内容。</string>
@@ -349,7 +341,6 @@
          用「续号」而不是插空号：插空号会让后来者在 t34 和 t35 之间
          再插一条时误以为 t35 是新的，重演一次重复定义。 -->
     <string name="engine_settings_t48">源语言</string>
-    <string name="engine_settings_t49">译文语言</string>
     <string name="engine_settings_t50">自动识别（推荐）</string>
     <string name="trigger_skip_same_title">原文已是目标语言就不翻</string>
     <string name="trigger_skip_same_desc">全屏、划词、复制即翻译生效；全屏模式只翻不是目标语言的那几行。英、法、德、西之间分不出来，目标语言是它们时不跳过</string>
@@ -369,7 +360,7 @@
     <string name="glossary_saved">已保存 %1$d 条术语</string>
     <string name="glossary_count">已识别 %1$d 条</string>
     <string name="app_filter_title">按 App 设置自动翻译</string>
-    <string name="app_filter_desc">只影响自动触发的翻译（全屏、划词、复制即翻译）。悬浮球、框选、菜单划词这些你主动点的操作在任何 App 里都照常可用。</string>
+    <string name="app_filter_desc">影响沉浸翻译和自动触发的翻译（全屏、划词、复制即翻译）。悬浮球、框选、菜单划词这些你主动点的操作在任何 App 里都照常可用。</string>
     <string name="app_filter_mode_off">不限制（所有 App 都自动翻译）</string>
     <string name="app_filter_mode_block">勾选的 App 不自动翻译</string>
     <string name="app_filter_mode_allow">只在勾选的 App 里自动翻译</string>
@@ -403,7 +394,6 @@
     <string name="engine_settings_t34">翻译引擎</string>
 
     <!-- activity_settings.xml -->
-    <string name="settings_t07">翻译引擎 · 语言 · 密钥</string>
 
     <!-- activity_engine_settings.xml -->
     <string name="engine_settings_t35">翻译引擎与密钥</string>
@@ -437,7 +427,6 @@
     <!-- activity_voice_translate.xml -->
     <!-- v1.20.0：原来是 btnLang 的文字，该按钮已换成 spinnerLang 下拉框。
          编号取 t09（t08 已被「需要麦克风权限才能语音识别」占用）。 -->
-    <string name="voice_translate_t09">识别语言</string>
 
     <!-- activity_live_translate.xml -->
     <string name="live_translate_t13">译文位置微调（叠层和框选位置对不上时用）</string>
@@ -459,11 +448,11 @@
     <string name="main_btn_input_translate">输入或粘贴文字</string>
 
     <!-- activity_translate_input.xml -->
-    <string name="translate_input_t02">输入或粘贴文字，停顿即自动翻译（源语言自动识别）</string>
+    <string name="translate_input_t02">输入或粘贴文字，停顿后自动翻译</string>
 
     <!-- activity_live_translate.xml -->
     <string name="live_translate_t15">运行状态</string>
-    <string name="live_translate_t16">这张图就是模型真正看到的内容。它里面不是你要翻译的那段文字 → 选区/坐标问题；确实是那段文字但译文对不上 → 模型读错或编造（已在 v1.15.6 收紧提示词）。</string>
+    <string name="live_translate_t16">如果译文与画面不符，请检查选区是否完整，或手动指定原文语言。</string>
 
     <!-- activity_settings.xml -->
     <string name="settings_t08">选引擎、填 Key、设目标语言</string>
@@ -473,21 +462,21 @@
     <string name="about_btn_show_onboarding">重新查看使用引导</string>
 
     <!-- activity_engine_settings.xml -->
-    <string name="engine_settings_t37">量化档（越大越准、越慢、越占内存）</string>
+    <string name="engine_settings_t37">模型与量化档（不同版本独立存储）</string>
 
     <!-- activity_permission.xml -->
-    <string name="permission_t05">防止服务被杀（推荐设置一次）</string>
-    <string name="permission_restore_title">强行停止后自动恢复无障碍</string>
+    <string name="permission_t05">允许后台运行</string>
+    <string name="permission_restore_title">自动恢复无障碍服务</string>
     <string name="permission_restore_btn">怎么开启</string>
-    <string name="permission_restore_on">✅ 已授权：被系统关掉后，打开 App 会自动恢复</string>
-    <string name="permission_restore_off">⚠️ 未授权（需用电脑 adb 授权一次）</string>
+    <string name="permission_restore_on">已授权 · 打开应用时自动恢复</string>
+    <string name="permission_restore_off">可选 · 需要电脑授权</string>
     <string name="permission_restore_dialog_title">用 adb 授权一次</string>
     <string name="permission_restore_dialog_body">强行停止 App 时，系统会顺带关掉它的无障碍服务，App 自己没有权限重新打开。\n\n用数据线连上电脑、开启 USB 调试，在电脑上运行下面这条命令（只需一次，卸载 App 才会失效）：\n\n%1$s\n\n授权后，每次打开 App 或开机时，如果发现无障碍被系统关了，会自动重新开启。你在系统设置里主动关掉的，不会被自动打开。</string>
     <string name="permission_restore_copy">复制命令</string>
     <string name="permission_restore_copied">命令已复制</string>
 
     <!-- activity_engine_settings.xml -->
-    <string name="engine_settings_t38">阿里云百炼 API Key (sk-...)</string>
+    <string name="engine_settings_t38">阿里云百炼 API Key (sk-…)</string>
 
     <!-- activity_tts_settings.xml -->
     <string name="tts_settings_t07">音调（0.5 ~ 2.0）</string>
@@ -510,8 +499,8 @@
     <string name="tts_settings_t08">🔊 朗读</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_btn_ocr_test">🔍 OCR 自检（本机能不能认出日文）</string>
-    <string name="live_translate_btn_pick_roi">🔲 框选翻译区域</string>
+    <string name="live_translate_btn_ocr_test">本机日文识别自检</string>
+    <string name="live_translate_btn_pick_roi">框选翻译区域</string>
 
     <!-- ==================== Kotlin 文案（v1.18.0 抽离）=================== -->
     <!-- 仅含纯字面量；带 $ 插值或 \n 转义的仍留在代码里，需人工改 getString(id, args)。 -->
@@ -523,7 +512,6 @@
     <string name="voice_translate_t06">● 正在转写…</string>
     <string name="engine_settings_t39">下载完成，正在校验 sha256（1GB 约十几秒）…</string>
     <string name="base_t01">你的 ROM 不支持自动跳转，请到电池设置里手动添加</string>
-    <string name="voice_translate_t07">先停止再切换引擎</string>
     <string name="image_translate_t01">图片编码失败</string>
     <string name="image_translate_t02">在图上拖动框选要翻译的区域，松手即翻译。</string>
     <string name="roi_picker_t01">在画面上拖出要翻译的文字区域</string>
@@ -531,7 +519,7 @@
     <string name="engine_settings_t40">已删除</string>
     <string name="engine_settings_t41">已卸载模型，内存已释放</string>
     <string name="history_t01">已复制译文</string>
-    <string name="live_translate_t21">已开始 · 请切到游戏，再从通知栏点「框选区域」</string>
+    <string name="live_translate_t21">已启动 · 切换应用后，从通知栏框选区域</string>
     <string name="history_t02">已清空（收藏保留）</string>
     <string name="base_t02">已设置忽略电池优化 ✅</string>
     <string name="permission_t06">悬浮窗已启动</string>
@@ -563,13 +551,10 @@
     <string name="history_empty_favorites">还没有收藏的记录。\n点条目右上角的星标可加入收藏。</string>
     <string name="history_empty_search">没有匹配「%1$s」的记录</string>
     <string name="camera_translate_t05">没有相机权限，无法拍照</string>
-    <string name="engine_settings_t45">测试中…</string>
     <string name="camera_translate_t06">相机还没就绪</string>
-    <string name="translate_input_t03">翻译失败，请检查引擎配置</string>
     <string name="image_translate_t09">翻译完成。可点「🔊 朗读」或重新框选。</string>
     <string name="image_translate_t10">裁切失败，请重试</string>
     <string name="engine_settings_t46">诊断信息已复制，可直接发给开发者</string>
-    <string name="engine_settings_t47">请先授予悬浮窗权限（测试结果会显示在悬浮窗）</string>
     <string name="live_translate_t23">请先点「开始实时翻译」</string>
     <string name="camera_translate_t07">还没有可朗读的内容</string>
     <string name="camera_translate_t08">还没识别到文字</string>
@@ -587,9 +572,7 @@
     <string name="image_translate_mode_region">框选翻译</string>
     <string name="image_translate_t16">正在识别文字（本机完成，不联网）…</string>
     <string name="image_translate_t17">没识别到文字。换一张更清晰的图，或切到「框选翻译」手动框一块。</string>
-    <string name="image_translate_t18">已就地翻译 %1$d/%2$d 行</string>
     <string name="image_translate_t19">（%1$d 行失败）</string>
-    <string name="image_translate_t20"> · 点某一行可单独翻译，按住屏幕看原文</string>
     <string name="image_translate_t21">这一行翻译失败，可点「📄 全文」整段再试</string>
     <string name="image_translate_t22">已就地翻译 · 点其他行可继续 · 按住屏幕看原文</string>
     <string name="image_translate_t23">按住查看原文 · 松开显示译文</string>
@@ -601,17 +584,12 @@
     <string name="voice_translate_t08">需要麦克风权限才能语音识别</string>
 
     <!-- v1.21.0 首页视觉重构：把高频选择前移，不再全塞进设置 -->
-    <string name="main_engine_label">当前翻译引擎</string>
-    <string name="main_engine_value">%1$s</string>
-    <string name="main_engine_action">切换或配置</string>
-    <string name="main_section_quick">快速翻译</string>
     <string name="main_quick_image">图片</string>
     <string name="main_quick_camera">拍照</string>
     <string name="main_quick_voice">语音</string>
-    <string name="main_live_badge">核心功能</string>
     <string name="main_live_title">实时屏幕翻译</string>
-    <string name="main_live_desc">框选屏幕区域，画面出现新文字时自动翻译并贴回原位。</string>
-    <string name="main_live_action">开始实时翻译</string>
+    <string name="main_live_desc">框选区域，跟随画面更新译文</string>
+    <string name="main_live_action">打开实时翻译</string>
     <string name="main_permission_title">运行状态</string>
     <string name="main_permission_action">检查权限</string>
     <string name="main_accessibility_label">无障碍服务</string>
@@ -634,4 +612,227 @@
     <string name="settings_permission_summary_ready">关键权限已就绪</string>
     <string name="settings_permission_summary_missing">有权限未开启 · 点此修复</string>
 
+    <string name="game_dialogue">游戏对话模式</string>
+    <string name="game_dialogue_hint">框选台词区域后，在本机识别文字，等台词稳定再翻译。忽略纯数字和常见血量、等级行。</string>
+    <string name="ball_menu_toggle">长按悬浮球打开快捷菜单（关闭时直接输入翻译）</string>
+    <string name="ball_menu_title">快捷翻译</string>
+    <string name="ball_menu_region">框选翻译</string>
+    <string name="ball_menu_input">输入翻译</string>
+    <string name="ball_menu_live">实时翻译</string>
+    <string name="ball_menu_image">图片翻译</string>
+    <string name="ball_menu_voice">语音翻译</string>
+    <string name="ball_menu_camera">拍照翻译</string>
+    <string name="engine_check_all">检测所有已配置引擎</string>
+    <string name="glm_free_preset">4.7 免费</string>
+    <string name="glm_vision_preset">5.3 付费读图</string>
+    <string name="qwen_vision_toggle">允许千问直接读取图片和实时选区截图（关闭时仅发送本机识别出的文字）</string>
+    <string name="ui_engine">翻译引擎</string>
+    <string name="ui_source_label">原文 · %1$s</string>
+    <string name="ui_target_label">译文 · %1$s</string>
+    <string name="ui_paste">粘贴</string>
+    <string name="ui_no_clip">剪贴板里没有文字</string>
+    <string name="ui_copy">复制</string>
+    <string name="ui_copied">已复制译文</string>
+    <string name="ui_idle">待启动</string>
+    <string name="ui_manage">管理实时翻译</string>
+    <string name="ui_count">%1$d 字符</string>
+    <string name="ui_ready">已开启</string>
+    <string name="ui_required">未开启</string>
+    <string name="ui_granted">已授权</string>
+    <string name="ui_denied">未授权</string>
+
+    <!-- 翻译状态和参数显示 -->
+    <string name="format_percentage">%1$d%%</string>
+    <string name="format_dp">%1$d dp</string>
+    <string name="camera_start_error">相机启动失败：%1$s</string>
+    <string name="camera_engine_done">整段翻译完成（端侧识别 + %1$s）</string>
+    <string name="translate_error_message">翻译失败：%1$s</string>
+    <string name="benchmark_progress">基准中 %1$d/%2$d…</string>
+    <string name="local_model_unsupported">⚠️ 本机不支持本地模型：%1$s</string>
+    <string name="model_download_progress">下载中 %1$s / %2$s（%3$d%%）</string>
+    <string name="history_meta">%1$s · %2$s</string>
+    <string name="image_translating_label">正在翻译（%1$s）…</string>
+    <string name="image_recognized_lines">识别到 %1$d 行，正在翻译…</string>
+    <string name="image_translated_label">（%1$s，已识别并翻译）</string>
+    <string name="format_ms">%1$d ms</string>
+    <string name="onboarding_progress">第 %1$d / %2$d 步</string>
+    <string name="roi_dimensions">%1$d × %2$d</string>
+    <string name="voice_listening_lang">● 正在聆听（说 %1$s）</string>
+    <string name="voice_transcription_error">● 转写失败：%1$s</string>
+    <string name="voice_status_name">● %1$s</string>
+    <string name="voice_recognition_error">● 识别失败：%1$s</string>
+    <string name="voice_status_retry">● %1$s，重试中（%2$d/%3$d）</string>
+    <string name="voice_status_stopped">● %1$s，已停止</string>
+    <string name="key_hint_deepseek">DeepSeek API Key (sk-…)</string>
+    <string name="key_hint_google">Google Cloud API Key</string>
+    <string name="key_hint_openai">OpenAI API Key (sk-…)</string>
+    <string name="key_hint_claude">Claude API Key (sk-ant-…)</string>
+    <string name="axis_x">X</string>
+    <string name="axis_y">Y</string>
+    <string name="translation_unknown_error">未知错误</string>
+    <string name="voice_no_engine">当前引擎「%1$s」尚未配置。可以先使用语音识别，点「去配置」填写密钥或切换到免密钥的必应网页版后即可翻译。</string>
+    <string name="image_error_detail">翻译失败：%1$s\n\n请检查模型或中转服务是否支持图片输入，并确认网络和账户余额。</string>
+    <string name="image_overlay_done">已就地翻译 %1$d/%2$d 行%3$s · 点某一行可单独翻译，按住屏幕看原文</string>
+    <string name="image_region_hint">拖动框选需要翻译的文字</string>
+
+    <string name="immersive_menu_note">云端引擎会收到页面文字 · 单击球退出</string>
+    <string name="immersive_title">沉浸翻译</string>
+    <string name="immersive_setup">开启悬浮球快捷菜单</string>
+    <string name="immersive_ready">长按悬浮球进入，单击「原」退出</string>
+    <string name="immersive_hint">译文覆盖原文，点按、滚动照常。</string>
+    <string name="immersive_original">原</string>
+    <string name="immersive_restore">恢复原文并结束沉浸翻译</string>
+    <string name="immersive_help">切到要阅读的应用，长按悬浮球，选择「沉浸翻译」。滚动停止后会更新译文。拖动悬浮球可调整位置，单击「原」退出。\n\n此模式会持续读取当前应用的可见文字。云端引擎会收到文字，可能计费。请避开敏感页面。\n\n开启快捷菜单后，长按悬浮球仍可选择输入翻译。</string>
+    <string name="immersive_blocked">当前应用不可翻译，请检查应用过滤设置或切换至阅读页面</string>
+    <string name="immersive_unavailable">无法开始沉浸翻译，请检查无障碍服务和悬浮窗权限</string>
+    <string name="immersive_sensitive">检测到密码框，已退出沉浸翻译</string>
+    <string name="immersive_empty">没有可翻译的文字。图片可用双击框选，单击「原」退出</string>
+    <string name="immersive_failed">沉浸翻译已停止，请检查网络和翻译引擎配置</string>
+    <string name="immersive_permission">检查权限</string>
+    <string name="v2_rules">应用规则</string>
+    <string name="v2_rules_help">点选应用设置阅读或聊天模式。自动翻译会读取页面文字，云端引擎可能计费。应用过滤名单优先。</string>
+    <string name="v2_rule_count">已配置 %1$d 个应用</string>
+    <string name="v2_rule_target">阅读语言 · %1$s</string>
+    <string name="v2_rule_reply">回复语言 · %1$s</string>
+    <string name="v2_rule_follow">跟随全局</string>
+    <string name="v2_rule_auto">自动开启沉浸翻译</string>
+    <string name="v2_rule_confirm">每次进入此应用时，自动读取可见文字并交给翻译引擎。云端引擎可能计费，请勿用于敏感应用。单击「原」可暂停至离开应用。需要开启悬浮球。</string>
+    <string name="v2_accept">确认开启</string>
+    <string name="v2_rule_mode">应用模式 · %1$s</string>
+    <string-array name="v2_scenes">
+        <item>跟随全局</item><item>自动阅读</item><item>双向聊天</item><item>仅手动翻译</item><item>禁用自动与沉浸翻译</item>
+    </string-array>
+    <string name="v2_draft">翻译草稿</string>
+    <string name="draft_window_error">无法弹出草稿预览，请检查无障碍连接后重试。</string>
+    <string name="v2_draft_bad">请先点进普通输入框，输入要翻译的文字。密码框和受限应用不支持。</string>
+    <string name="v2_draft_changed">输入框或内容已变化，未替换</string>
+    <string name="v2_draft_intro">翻译为 %1$s · 只替换，不发送</string>
+    <string name="v2_draft_preview">预览译文</string>
+    <string name="v2_draft_go">翻译</string>
+    <string name="v2_draft_replace">替换草稿</string>
+    <string name="v2_draft_undo">撤销上次替换</string>
+    <string name="v2_draft_failed">无法翻译草稿，请检查引擎设置</string>
+    <string name="v2_draft_wait">正在翻译草稿…</string>
+    <string name="v2_draft_notice">确认后将草稿交给翻译引擎。云端可能计费。</string>
+    <string name="v2_locked">请先在翻译中心退出「仅本地翻译」</string>
+    <string name="v2_center">翻译中心</string>
+    <string name="v2_home">应用规则、聊天回复与离线设置</string>
+    <string name="v2_captions">实时字幕</string>
+    <string name="v2_local">离线模型管理</string>
+    <string name="v2_route">引擎调度</string>
+    <string name="v2_reply">草稿回复语言</string>
+    <string name="v2_tone">AI 回复语气</string>
+    <string name="v2_usage">翻译用量与费用</string>
+    <string name="v2_speech">设备端语音识别</string>
+    <string name="v2_rules_intro">为每个应用设置自动阅读、聊天或手动模式。聊天模式下，输入内容后长按悬浮球直接预览草稿，确认后才翻译和替换，发送由你操作。</string>
+    <string name="v2_title1">阅读与交流</string>
+    <string name="v2_title2">翻译与隐私</string>
+    <string name="v2_title3">影音字幕</string>
+    <string name="v2_route_desc">智能模式在模型可用时本地翻译短句，无网络时也尝试本地翻译。仅本地模式关闭文字和图片翻译的云端备用，不影响另行开启的语音服务、引擎测试及模型下载。</string>
+    <string name="v2_rate">设置每百万字符的参考价（元）</string>
+    <string name="v2_reset">清空统计</string>
+    <string name="v2_count">引擎调用 %1$d 次 · 其中图片 %2$d 次\n缓存命中 %3$d 次 · 失败 %4$d 次\n平均耗时 %5$d 毫秒 · 原文 %6$d 字符\n远程处理 %7$d 字符 · 参考费用 %8$s</string>
+    <string name="v2_cost_hint">按自填单价和远程文本字符数估算，不含图片、语音、查词和测试。按 token 计价的模型请以服务商账单为准。</string>
+    <string name="v2_speech_missing">设备端识别不可用。请检查设备和系统语音包。</string>
+    <string name="v2_speech_desc">仅用于语音翻译页的系统听写。开启后要求设备端识别器，不自动退回联网听写。</string>
+    <string name="v2_choose_local">请先在离线模型管理中安装并选中兼容的模型</string>
+    <string name="v2_audio_intro">使用已配置的 Whisper 服务转写音频，再翻译为首页目标语言。音频分段发往转写服务，可能计费。请只采集有权处理的声音。</string>
+    <string name="v2_play">应用声音</string>
+    <string name="v2_microphone">麦克风</string>
+    <string name="v2_stop">停止字幕</string>
+    <string name="v2_export">导出字幕 SRT</string>
+    <string name="v2_bilingual">双语对照</string>
+    <string name="v2_bottom">字幕位于屏幕下方</string>
+    <string name="v2_no_notes">本次运行还没有字幕</string>
+    <string name="v2_caption_help">应用声音需要 Android 10 及以上，来源应用须允许录制。不会自动改用麦克风。</string>
+    <string name="v2_caption_start">开始字幕</string>
+    <string name="v2_asr">配置 Whisper</string>
+    <string name="v2_caption_error">无法启动字幕，请检查录音权限、音源和语音服务</string>
+    <string name="v2_caption_wait">等待声音…</string>
+    <string name="v2_caption_fail">字幕处理失败，请检查语音服务和翻译引擎</string>
+    <string name="v2_caption_on">实时字幕运行中 · 点此管理</string>
+    <string name="v2_caption_saved">字幕已导出</string>
+    <string name="v2_caption_save_error">导出失败，请检查保存位置</string>
+    <string name="v2_caption_busy">请先停止当前字幕或实时屏幕翻译</string>
+    <string name="v2_models">%1$d 个模型就绪 · 占用 %2$.1f MB</string>
+    <string name="v2_speech_on">仅设备端</string>
+    <string name="v2_speech_off">系统默认</string>
+    <string name="v2_tone_note">语气仅对支持提示词的 AI 主引擎生效。其他引擎按原意翻译。</string>
+    <string name="v2_caption_clear">清除本次字幕</string>
+    <string name="v2_reset_note">将清空本机累计用量，保留单价设置。</string>
+    <string-array name="v2_routes">
+        <item>主引擎与备用</item><item>智能 · 短句优先本地</item><item>仅本地翻译</item>
+    </string-array>
+    <string-array name="v2_tones">
+        <item>保持原意</item><item>日常口语</item><item>商务礼貌</item>
+    </string-array>
+    <string name="v2_tab1">阅读</string>
+    <string name="v2_tab2">字幕</string>
+    <string name="v2_tab3">引擎</string>
+    <string name="v2_shortcut">悬浮球快捷菜单</string>
+    <string name="v2_price">参考价</string>
+    <string name="v2_status">%1$s · %2$s</string>
+    <string name="v2_live_off">字幕已停止</string>
+    <string name="v2_live_on">字幕运行中</string>
+    <string name="v2_history_hint">仅保留最近一次启动后的 1000 条字幕，退出进程或重新开录后清空。</string>
+    <string name="v2_caption_stop_hint">系统通知或本页可随时停止采集。</string>
+    <string name="v2_shortcut_help">长按悬浮球可选择沉浸翻译、翻译草稿与其他工具。</string>
+    <string name="v2_ocr">离线文字识别</string>
+    <string name="v2_ocr_hint">内置中、日、韩及拉丁文字模型。源语言设为自动时，可指定常用模型。明确指定的源语言始终优先。</string>
+    <string name="v2_unset">未设置单价</string>
+    <string name="v2_yuan">%1$.2f 元</string>
+    <string name="v2_offline_block">已开启仅本地翻译，请重新启动翻译任务</string>
+    <string-array name="v2_scripts">
+        <item>按场景选择</item><item>中文</item><item>日文</item><item>韩文</item><item>拉丁文字</item>
+    </string-array>
+    <string name="home_setup">开始设置</string>
+    <string name="home_short_sub">字幕</string>
+    <string name="home_modes">更多方式</string>
+    <string name="home_read">屏幕阅读</string>
+    <string name="power_optional">可选 · 减少悬浮球意外消失</string>
+    <string name="power_ready">已忽略电池优化</string>
+    <string name="live_adjust">调整识别频率、译文样式与位置</string>
+    <string name="live_collapse">收起高级设置</string>
+    <string name="theme_title">主题配色</string>
+    <string name="theme_jade">翡翠绿</string>
+    <string name="theme_ocean">海洋蓝</string>
+    <string name="theme_iris">鸢尾紫</string>
+    <string name="theme_rose">玫瑰红</string>
+    <string name="theme_amber">琥珀橙</string>
+    <string name="theme_slate">石墨灰</string>
+    <string name="mode_standard">标准 · 文字节点与截屏取色</string>
+    <string name="mode_compat">兼容 · 仅读文字节点</string>
+    <string name="mode_ocr">OCR · 无需无障碍</string>
+    <string name="mode_choose">选择模式</string>
+    <string name="mode_lost">无障碍已断开，可改用 OCR 模式</string>
+    <string name="mode_lost_toast">无障碍连接已断开。长按悬浮球选「沉浸翻译」，可改用 OCR。</string>
+    <string name="mode_compat_help">兼容模式只读可见文字，不调用无障碍截屏取色。适合开启沉浸翻译后服务断开的设备。</string>
+    <string name="mode_standard_help">标准模式在 Android 11 及以上会在本机截屏取色，使译文背景贴近原文。</string>
+    <string name="mode_ocr_help">授权后切到阅读页面，点「译」开始持续翻译，点「原」暂停并清除译文。长按按钮或从通知停止屏幕捕获。\n\n本机识别屏幕文字，图片不会发给翻译引擎。云端引擎会收到识别文字，可能计费。OCR 无法检测密码框或应用过滤规则，切换应用或输入敏感信息前请停止。</string>
+    <string name="mode_ocr_start">申请屏幕捕获</string>
+    <string name="mode_ocr_idle">无需无障碍，授权后点「译」开始</string>
+    <string name="mode_ocr_active">OCR 屏幕捕获中 · 点此管理</string>
+    <string name="mode_ocr_end">停止屏幕捕获</string>
+    <string name="mode_ocr_conflict">请先停止实时屏幕翻译，再开启 OCR 沉浸翻译。</string>
+    <string name="mode_ocr_wait">切到阅读页面后点「译」，长按按钮结束捕获</string>
+    <string name="mode_ocr_button">译</string>
+    <string name="mode_ocr_empty">暂未识别到可翻译文字，点「原」暂停</string>
+    <string name="mode_ocr_error">OCR 沉浸翻译已停止，请检查捕获授权、悬浮窗和翻译引擎</string>
+    <string name="mode_ocr_pause">暂停翻译并显示原文</string>
+    <string name="mode_ocr_play">开始 OCR 沉浸翻译</string>
+    <string name="mode_ocr_notify">OCR 沉浸翻译 · 屏幕捕获中</string>
+    <string name="mode_ocr_pending">等待点击「译」开始识别</string>
+    <string name="mode_ocr_reading">正在翻译屏幕文字，点「原」暂停</string>
+    <string name="mode_engine">检查翻译引擎</string>
+    <string name="mode_confirm">使用此模式</string>
+    <string name="smart_nodes">智能 · 优先使用标准模式</string>
+    <string name="smart_ocr">智能 · 推荐 OCR</string>
+    <string name="smart_intro">智能模式会先用标准模式。阅读时无障碍断开后，未重连前推荐 OCR。24 小时内断开两次会记住 OCR 偏好，重新稳定阅读 1 分钟后恢复标准模式。</string>
+    <string name="smart_ocr_reason">这台设备在阅读时出现过无障碍断开，建议使用 OCR。每次捕获屏幕都需要你确认。</string>
+    <string name="smart_reset">重试标准模式</string>
+    <string name="smart_nodes_ready">智能 · 标准模式，长按悬浮球进入</string>
+    <string name="smart_ocr_ready">智能 · 无障碍曾断开，建议使用 OCR</string>
+    <string name="smart_ocr_optional">OCR 无需此权限</string>
+    <string name="smart_permissions">OCR 悬浮窗已就绪，草稿替换仍需无障碍</string>
+    <string name="smart_setup">智能 · 首次使用请设置无障碍和悬浮球</string>
 </resources>

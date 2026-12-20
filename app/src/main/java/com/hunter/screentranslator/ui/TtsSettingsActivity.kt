@@ -80,10 +80,10 @@ class TtsSettingsActivity : BaseActivity() {
                 val p = value.toInt()
                 val rate = (p + 5) / 10f
                 App.prefs.ttsRate = rate
-                if (fromUser) b.tvTtsRateValue.text = String.format("%.1f×", rate)
+                if (fromUser) b.tvTtsRateValue.text = String.format(java.util.Locale.getDefault(), "%.1f×", rate)
             }
         })
-        b.tvTtsRateValue.text = String.format("%.1f×", App.prefs.ttsRate)
+        b.tvTtsRateValue.text = String.format(java.util.Locale.getDefault(), "%.1f×", App.prefs.ttsRate)
 
         // 音调：同上
         b.seekTtsPitch.value = ((App.prefs.ttsPitch * 10).toInt() - 5).toFloat().coerceIn(0f, 15f)
@@ -92,10 +92,10 @@ class TtsSettingsActivity : BaseActivity() {
                 val p = value.toInt()
                 val pitch = (p + 5) / 10f
                 App.prefs.ttsPitch = pitch
-                if (fromUser) b.tvTtsPitchValue.text = String.format("%.1f", pitch)
+                if (fromUser) b.tvTtsPitchValue.text = String.format(java.util.Locale.getDefault(), "%.1f", pitch)
             }
         })
-        b.tvTtsPitchValue.text = String.format("%.1f", App.prefs.ttsPitch)
+        b.tvTtsPitchValue.text = String.format(java.util.Locale.getDefault(), "%.1f", App.prefs.ttsPitch)
 
         // 试听：用当前目标语言读一句示例，顺便验证系统 TTS 是否可用
         b.btnTtsTest.setOnClickListener {

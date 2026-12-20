@@ -2,8 +2,8 @@ package com.hunter.screentranslator.ui
 
 import android.content.Context
 import android.content.Intent
+import androidx.activity.result.contract.ActivityResultContracts
 import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -34,6 +34,10 @@ class LiveTranslateActivity : BaseActivity() {
 
     private lateinit var b: ActivityLiveTranslateBinding
 
+    private val requestProjection = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        handleProjectionResult(it.resultCode, it.data)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         b = ActivityLiveTranslateBinding.inflate(layoutInflater)
@@ -45,8 +49,18 @@ class LiveTranslateActivity : BaseActivity() {
             startActivity(Intent(this, EngineSettingsActivity::class.java))
         }
 
+        b.adjust.setOnClickListener {
+            val expanded = b.adjustments.visibility != View.VISIBLE
+            b.adjustments.visibility = if (expanded) View.VISIBLE else View.GONE
+            b.adjust.setText(if (expanded) R.string.live_collapse else R.string.live_adjust)
+        }
         setupSliders()
         setupSwitch()
+        b.switchGameDialogue.isChecked = App.prefs.gameDialogue
+        b.switchGameDialogue.setOnCheckedChangeListener { _, checked ->
+            App.prefs.gameDialogue = checked
+            refresh()
+        }
 
         b.btnStart.setOnClickListener { start() }
         b.btnStop.setOnClickListener {
@@ -104,13 +118,17 @@ class LiveTranslateActivity : BaseActivity() {
      */
     private fun refreshLastCrop() {
         val f = java.io.File(cacheDir, LiveTranslateService.LAST_CROP_NAME)
+        b.cropPreview.visibility = View.GONE
         if (!f.exists()) {
             b.ivLastCrop.setImageDrawable(null)
             return
         }
         val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath)
         if (bmp == null) b.ivLastCrop.setImageDrawable(null)
-        else b.ivLastCrop.setImageBitmap(bmp)
+        else {
+            b.ivLastCrop.setImageBitmap(bmp)
+            b.cropPreview.visibility = View.VISIBLE
+        }
     }
 
     // ==================== 参数 ====================
@@ -128,12 +146,12 @@ class LiveTranslateActivity : BaseActivity() {
     private fun setupSliders() {
         b.seekInterval.valueTo = (INTERVAL_STEPS).toFloat()
         b.seekInterval.value = (msToStep(App.prefs.liveIntervalMs)).toFloat().coerceIn(0f, 46f)
-        b.tvIntervalValue.text = "${App.prefs.liveIntervalMs}ms"
+        b.tvIntervalValue.text = getString(R.string.format_ms, App.prefs.liveIntervalMs)
         b.seekInterval.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
                 val progress = value.toInt()
                 val ms = stepToMs(progress)
-                b.tvIntervalValue.text = "${ms}ms"
+                b.tvIntervalValue.text = getString(R.string.format_ms, ms)
                 if (fromUser) App.prefs.liveIntervalMs = ms
             }
         })
@@ -153,12 +171,12 @@ class LiveTranslateActivity : BaseActivity() {
         // 译文面板外观（v1.15.19）
         b.seekAlpha.valueTo = (((1f - 0.15f) * 100).toInt()).toFloat()  // 15% ~ 100%
         b.seekAlpha.value = (((App.prefs.liveOverlayAlpha - 0.15f) * 100).toInt()).toFloat().coerceIn(0f, 85f)
-        b.tvAlphaValue.text = "${(App.prefs.liveOverlayAlpha * 100).toInt()}%"
+        b.tvAlphaValue.text = getString(R.string.format_percentage, (App.prefs.liveOverlayAlpha * 100).toInt())
         b.seekAlpha.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
                 val progress = value.toInt()
                 val v = 0.15f + progress / 100f
-                b.tvAlphaValue.text = "${(v * 100).toInt()}%"
+                b.tvAlphaValue.text = getString(R.string.format_percentage, (v * 100).toInt())
                 if (fromUser) {
                     App.prefs.liveOverlayAlpha = v
                     LiveTranslateService.sendAction(this@LiveTranslateActivity, LiveTranslateService.ACTION_REPOSITION)
@@ -198,12 +216,12 @@ class LiveTranslateActivity : BaseActivity() {
 
         b.seekTextScale.valueTo = (((1.8f - 0.6f) * 100).toInt()).toFloat()  // 0.6x ~ 1.8x
         b.seekTextScale.value = (((App.prefs.liveTextScale - 0.6f) * 100).toInt()).toFloat().coerceIn(0f, 120f)
-        b.tvTextScaleValue.text = String.format("%.2f×", App.prefs.liveTextScale)
+        b.tvTextScaleValue.text = String.format(java.util.Locale.getDefault(), "%.2f×", App.prefs.liveTextScale)
         b.seekTextScale.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
                 val progress = value.toInt()
                 val v = 0.6f + progress / 100f
-                b.tvTextScaleValue.text = String.format("%.2f×", v)
+                b.tvTextScaleValue.text = String.format(java.util.Locale.getDefault(), "%.2f×", v)
                 if (fromUser) {
                     App.prefs.liveTextScale = v
                     LiveTranslateService.sendAction(this@LiveTranslateActivity, LiveTranslateService.ACTION_REPOSITION)
@@ -214,12 +232,12 @@ class LiveTranslateActivity : BaseActivity() {
         // 位置微调：0 位对应进度 NUDGE_MAX，范围 -NUDGE_MAX .. +NUDGE_MAX
         b.seekNudgeX.valueTo = (NUDGE_MAX * 2).toFloat()
         b.seekNudgeX.value = (App.prefs.liveNudgeX + NUDGE_MAX).toFloat().coerceIn(0f, 160f)
-        b.tvNudgeXValue.text = "${App.prefs.liveNudgeX}dp"
+        b.tvNudgeXValue.text = getString(R.string.format_dp, App.prefs.liveNudgeX)
         b.seekNudgeX.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
                 val progress = value.toInt()
                 val v = progress - NUDGE_MAX
-                b.tvNudgeXValue.text = "${v}dp"
+                b.tvNudgeXValue.text = getString(R.string.format_dp, v)
                 if (fromUser) {
                     App.prefs.liveNudgeX = v
                     // 立刻让叠层按新偏移就位（正在运行时也能马上看到效果）
@@ -230,12 +248,12 @@ class LiveTranslateActivity : BaseActivity() {
 
         b.seekNudgeY.valueTo = (NUDGE_MAX * 2).toFloat()
         b.seekNudgeY.value = (App.prefs.liveNudgeY + NUDGE_MAX).toFloat().coerceIn(0f, 160f)
-        b.tvNudgeYValue.text = "${App.prefs.liveNudgeY}dp"
+        b.tvNudgeYValue.text = getString(R.string.format_dp, App.prefs.liveNudgeY)
         b.seekNudgeY.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
                 val progress = value.toInt()
                 val v = progress - NUDGE_MAX
-                b.tvNudgeYValue.text = "${v}dp"
+                b.tvNudgeYValue.text = getString(R.string.format_dp, v)
                 if (fromUser) {
                     App.prefs.liveNudgeY = v
                     LiveTranslateService.sendAction(this@LiveTranslateActivity, LiveTranslateService.ACTION_REPOSITION)
@@ -265,6 +283,10 @@ class LiveTranslateActivity : BaseActivity() {
     // ==================== 启动 ====================
 
     private fun start() {
+        if (com.hunter.screentranslator.service.CaptionService.running) {
+            toast(getString(R.string.v2_caption_busy))
+            return
+        }
         val readiness = App.prefs.readiness()
         if (readiness is EngineReadiness.NotReady) {
             AlertDialog.Builder(this)
@@ -287,7 +309,7 @@ class LiveTranslateActivity : BaseActivity() {
     /** 第 2、3 步：悬浮窗权限 + 屏幕捕获授权（两条路径共用） */
     private fun requestCapture() {
         // 2. 悬浮窗权限：没有它叠层根本加不上，会出现"跑了但什么都看不到"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+        if (!Settings.canDrawOverlays(this)) {
             AlertDialog.Builder(this)
                 .setTitle("需要悬浮窗权限")
                 .setMessage("译文要盖在游戏画面上，必须拿到悬浮窗权限。")
@@ -306,13 +328,10 @@ class LiveTranslateActivity : BaseActivity() {
 
         // 3. 屏幕捕获授权（每次会话都要，Android 14+ 平台规定）
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
+        requestProjection.launch(mpm.createScreenCaptureIntent())
     }
 
-    @Deprecated("与控制页同生命周期，startActivityForResult 足够，无需 Result API")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_PROJECTION) return
+    private fun handleProjectionResult(resultCode: Int, data: Intent?) {
         if (resultCode != RESULT_OK || data == null) {
             toast(getString(R.string.live_translate_t22))
             return
@@ -359,10 +378,12 @@ class LiveTranslateActivity : BaseActivity() {
         b.btnStart.visibility = if (running) View.GONE else View.VISIBLE
         b.btnPause.visibility = if (running) View.VISIBLE else View.GONE
         b.btnStop.visibility = if (running) View.VISIBLE else View.GONE
-        b.btnPause.text = if (phase == LiveTranslateService.Phase.PAUSED) "▶ 继续" else "⏸ 暂停"
+        b.btnPause.text = if (phase == LiveTranslateService.Phase.PAUSED) "继续" else "暂停"
         b.btnPause.isEnabled = running && !busy
         b.btnStop.isEnabled = running && phase != LiveTranslateService.Phase.STOPPING
         b.btnPickRoi.isEnabled = running && !busy
+        b.btnOcrTest.visibility = if (running) View.VISIBLE else View.GONE
+        b.btnDrag.visibility = if (running) View.VISIBLE else View.GONE
         b.btnRetry.visibility = if (running) View.VISIBLE else View.GONE
         b.btnRetry.isEnabled = running && !busy && phase != LiveTranslateService.Phase.PAUSED &&
             phase != LiveTranslateService.Phase.PICKING
@@ -374,10 +395,10 @@ class LiveTranslateActivity : BaseActivity() {
         val readiness = App.prefs.readiness(engine)
         b.tvEngineStatus.text = if (readiness is EngineReadiness.NotReady) {
             "「${engine.displayName}」· ${readiness.reason}"
-        } else if (engine.visionCapable) {
-            "✅「${engine.displayName}」· 读图模式：画面直接交给模型识别并翻译（按次计费）"
+        } else if (App.prefs.acceptsImage(engine) && !App.prefs.gameDialogue) {
+            "「${engine.displayName}」· 读图模式：画面直接交给模型识别并翻译（按次计费）"
         } else {
-            "✅「${engine.displayName}」· 本机识别 + 文本翻译（图片不出设备）"
+            "「${engine.displayName}」· 本机识别 + 文本翻译（图片不出设备）"
         }
         b.tvEngineStatus.setTextColor(resColor(if (readiness is EngineReadiness.Ready) R.color.md_success else R.color.md_error))
 
@@ -385,10 +406,10 @@ class LiveTranslateActivity : BaseActivity() {
         // 对着一句"已框选"发呆却永远等不到译文
         val roi = Roi.parse(App.prefs.liveRoi)
         b.tvRoiStatus.text = when {
-            roi == null -> "尚未框选（点下面的按钮，或从通知栏点「框选区域」）"
+            roi == null -> "启动后可从通知栏框选区域"
             !Roi.isValidOnScreen(roi, resources.displayMetrics) ->
                 "已有选区 ${roi.width()}×${roi.height()}，但当前屏幕下已失效，请重新框选"
-            else -> "✅ 已框选 ${roi.width()}×${roi.height()} @ (${roi.left}, ${roi.top})"
+            else -> "已框选 ${roi.width()}×${roi.height()} @ (${roi.left}, ${roi.top})"
         }
     }
 
@@ -410,7 +431,6 @@ class LiveTranslateActivity : BaseActivity() {
         (INTERVAL_MIN_MS + step * INTERVAL_STEP_MS).coerceIn(400, 5000)
 
     companion object {
-        private const val REQ_PROJECTION = 20
         private const val INTERVAL_MIN_MS = 400
         private const val INTERVAL_STEP_MS = 100
         private const val INTERVAL_STEPS = 46          // 400 + 46*100 = 5000ms

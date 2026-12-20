@@ -20,7 +20,9 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.hunter.screentranslator.App
-import com.hunter.screentranslator.api.TranslationEngine
+import com.hunter.screentranslator.R
+import com.hunter.screentranslator.ui.MainActivity
+import com.hunter.screentranslator.util.GameDialogue
 import com.hunter.screentranslator.api.EngineReadiness
 import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.overlay.LiveOverlayView
@@ -85,6 +87,8 @@ class LiveTranslateService : Service() {
 
     private lateinit var windowManager: WindowManager
     private var grabber: FrameGrabber? = null
+    private var ocrSession: OcrReadingSession? = null
+    private var ocrMode = false
     private var overlay: LiveOverlayView? = null
     private var regionSelect: RoiPickerView? = null
 
@@ -135,6 +139,7 @@ class LiveTranslateService : Service() {
 
     /** 连续失败计数：连续失败时退避，避免对着同一张无法识别的图反复烧请求 */
     private val retry = TranslationRetry()
+    private val dialogue = GameDialogue()
     private val session = TranslationSession()
 
     @Volatile private var paused = false
@@ -166,6 +171,10 @@ class LiveTranslateService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (ocrMode && intent?.action != ACTION_STOP) {
+            if (intent?.action == ACTION_PAUSE) ocrSession?.pause()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 mutableState.value = UiState(Phase.STOPPING, requestCount)
@@ -248,8 +257,10 @@ class LiveTranslateService : Service() {
             return START_NOT_STICKY
         }
 
+        ocrMode = intent?.getBooleanExtra(EXTRA_OCR, false) == true
+        paused = ocrMode
         startForegroundCompat()
-        addOverlay()
+        if (!ocrMode) addOverlay()
 
         // 先起前台服务，再拿 projection。
         // 这个顺序在该 App 的内录功能上已经实测可用，保持一致比"理论上更对"更重要。
@@ -267,6 +278,7 @@ class LiveTranslateService : Service() {
         }.getOrNull()
 
         if (mp == null) {
+            if (ocrMode) android.widget.Toast.makeText(this, R.string.mode_ocr_error, android.widget.Toast.LENGTH_LONG).show()
             overlay?.showMessage("❌ 屏幕捕获授权失败", "请退出后重新开启实时翻译")
             stopSelf()
             return START_NOT_STICKY
@@ -275,6 +287,7 @@ class LiveTranslateService : Service() {
 
         val g = FrameGrabber(this)
         if (!g.start(mp)) {
+            if (ocrMode) android.widget.Toast.makeText(this, R.string.mode_ocr_error, android.widget.Toast.LENGTH_LONG).show()
             overlay?.showMessage("❌ 取帧会话建立失败", "可能是系统限制了屏幕捕获")
             stopSelf()
             return START_NOT_STICKY
@@ -282,6 +295,21 @@ class LiveTranslateService : Service() {
         grabber = g
 
         running = true
+        if (ocrMode) {
+            ScreenReaderService.instance?.stopImmersive()
+            OverlayService.hideForCapture(true)
+            val reader = OcrReadingSession(this, scope, g, { active ->
+                paused = !active
+                notifyState()
+            }, { stopSelf() })
+            ocrSession = reader
+            runCatching { reader.attach() }.onFailure {
+                android.widget.Toast.makeText(this, R.string.mode_ocr_error, android.widget.Toast.LENGTH_LONG).show()
+                stopSelf()
+            }
+            notifyState()
+            return START_NOT_STICKY
+        }
         notifyState()
         startLoop()
         val saved = setRoiFromPrefs()
@@ -498,7 +526,7 @@ class LiveTranslateService : Service() {
         loopJob = scope.launch {
             while (isActive && running) {
                 try {
-                    delay(App.prefs.liveIntervalMs.toLong())
+                    delay(if (dialogue.waiting) 350L else App.prefs.liveIntervalMs.toLong())
                     if (!running) break
                     if (paused || translating || picking || regionSelect != null) continue
                     tick()
@@ -615,7 +643,7 @@ class LiveTranslateService : Service() {
             val d = if (isFirst) -1 else FrameSignature.diff(sig, refSig)   // 仍在用于判定，只是不再显示
             // v1.15.28：调试用的 Δ/阈值/行数读数已移除（正式版不再显示内部指标）。
             // 那套读数是排查"译文不更新"时加的临时观测手段，问题定位完就该撤掉。
-            val changed = isFirst || d >= App.prefs.liveDiffThreshold
+            val changed = dialogue.waiting || isFirst || d >= App.prefs.liveDiffThreshold
 
             if (!changed) {
                 changeStreak = 0
@@ -625,12 +653,12 @@ class LiveTranslateService : Service() {
             // 连续两轮判定"变了"才认账。看的是"相对旧参照帧仍在变"，而不是
             // "相邻两帧彼此接近" —— 后者会被闪烁光标永远打断（见 changeStreak 注释）。
             changeStreak++
-            if (!isFirst && changeStreak < CHANGE_STREAK) return
+            if (!App.prefs.gameDialogue && !isFirst && changeStreak < CHANGE_STREAK) return
 
             changeStreak = 0
 
             val hash = FrameSignature.hash(sig)
-            memo[hash]?.let {
+            if (!App.prefs.gameDialogue) memo[hash]?.let {
                 refSig = sig
                 retry.reset()
                 // A cached image may not correspond to the OCR prefix kept from the previous screen.
@@ -649,7 +677,7 @@ class LiveTranslateService : Service() {
                     }
                 }
                 Attempt.FAILED -> if (isRequestCurrent(epoch)) scheduleRetry()
-                Attempt.STALE -> Unit
+                Attempt.STALE, Attempt.WAITING -> Unit
             }
             notifyState()
         } finally {
@@ -658,9 +686,10 @@ class LiveTranslateService : Service() {
         }
     }
 
-    private enum class Attempt { ACCEPTED, FAILED, STALE }
+    private enum class Attempt { ACCEPTED, FAILED, STALE, WAITING }
 
     private fun invalidateTranslation() {
+        dialogue.reset()
         session.invalidate()
         refSig = null
         changeStreak = 0
@@ -718,7 +747,14 @@ class LiveTranslateService : Service() {
         overlay?.showTranslating()
         val lines = OcrEngine.recognizeFor(crop, App.prefs.sourceLang, throwOnFailure = true)
         if (!isRequestCurrent(epoch)) return Attempt.STALE
-        val newLines = lines.map { it.text.trim() }.filter { it.isNotEmpty() }
+        val raw = lines.map { it.text.trim() }.filter { it.isNotEmpty() }
+        val game = App.prefs.gameDialogue
+        val newLines = if (game) {
+            dialogue.observe(raw, SystemClock.elapsedRealtime()) ?: run {
+                overlay?.setStatus("游戏对话 · 等待文字稳定")
+                return Attempt.WAITING
+            }
+        } else raw
 
         if (newLines.isEmpty()) {
             // 空闲不报警（见 v1.15.18）：只记日志，不动界面，保留上一段译文
@@ -733,7 +769,9 @@ class LiveTranslateService : Service() {
         ocrEmptyStreak = 0
 
         // ---- 与上一帧的逐行文本比较，决定要重译哪一段 ----
-        val keep = commonPrefix(lastOcrLines, newLines)
+        val keep = if (game) {
+            if (lastOcrLines == newLines) newLines.size else 0
+        } else commonPrefix(lastOcrLines, newLines)
         var from = if (keep > 0 && keep <= lastTranslatedLines.size) keep else 0
         // 文字和上一帧完全一样（画面变了但字没变，例如闪烁光标）→ 不发请求
         if (keep == newLines.size && keep == lastOcrLines.size) {
@@ -762,7 +800,13 @@ class LiveTranslateService : Service() {
         }
 
         val got = out.trim().split('\n').map { it.trim() }.filter { it.isNotEmpty() }
-        if (got.size == pending.size) {
+        if (game && got.size != pending.size) {
+            // 对话始终整段送出，合并行也是完整译文，不再重复请求。
+            lastOcrLines = newLines
+            lastTranslatedLines = listOf(out.trim())
+            overlay?.showResult(out.trim())
+            if (App.prefs.ttsAutoSpeak) runCatching { Speaker.speakContent(this, src, out.trim()) }
+        } else if (got.size == pending.size) {
             // 行数一一对应 → 拼接：保留未变行的旧译文，只替换新行
             val composed = lastTranslatedLines.take(from) + got
             lastOcrLines = newLines
@@ -770,7 +814,7 @@ class LiveTranslateService : Service() {
             val text = composed.joinToString("\n")
             memo[hash] = text
             overlay?.showResult(text)
-            Log.i(TAG, "[本机OCR] 第 $requestCount 次（${pending.size} 行）：${text.take(60)}")
+            Log.i(TAG, "[本机OCR] 第 $requestCount 次（${pending.size} 行）：${text.length} 字符")
             if (App.prefs.ttsAutoSpeak) {
                 runCatching { Speaker.speakContent(this, src, text) }
             }
@@ -847,7 +891,7 @@ class LiveTranslateService : Service() {
             // v1.15.17：引擎不支持视觉时**自动改走本机 OCR**。
             // 之前这里一律送图，于是配纯文本引擎（例如免密钥的必应网页端）时
             // 每一轮都必然失败，用户看到的就是「当前引擎不支持图片输入」。
-            if (!TranslationEngine.fromKey(App.prefs.engine).visionCapable) {
+            if (App.prefs.gameDialogue || !App.prefs.acceptsImage()) {
                 return translateByOnDeviceOcr(crop, hash, epoch)
             }
             val bytes = withContext(Dispatchers.Default) { ImageCompress.toJpeg(crop) }
@@ -884,7 +928,7 @@ class LiveTranslateService : Service() {
                 } else {
                     memo[hash] = clean
                     overlay?.showResult(clean)
-                    Log.i(TAG, "[实时] 第 $requestCount 次：${clean.take(60)}")
+                    Log.i(TAG, "[实时] 第 $requestCount 次：${clean.length} 字符")
                     // 与既有入口一致：可选自动朗读译文
                     if (App.prefs.ttsAutoSpeak) {
                         runCatching { Speaker.speakContent(this, "", clean) }
@@ -962,7 +1006,7 @@ class LiveTranslateService : Service() {
             notifyState()
             val body = OcrEngine.toPlainText(lines).ifBlank { "（一个字都没认出来）" }
             overlay?.showMessage("🔍 本机认出 ${lines.size} 行（已暂停）：", body)
-            Log.i(TAG, "OCR 自检：${lines.size} 行 / ${body.take(160)}")
+            Log.i(TAG, "OCR 自检：${lines.size} 行 / ${body.length} 字符")
         }
     }
 
@@ -1021,13 +1065,11 @@ class LiveTranslateService : Service() {
 
     private fun startForegroundCompat() {
         val channelId = "live_translate_service"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId, "实时屏幕翻译", NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "保持实时屏幕翻译运行" }
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-                .createNotificationChannel(channel)
-        }
+        val channel = NotificationChannel(
+            channelId, "实时屏幕翻译", NotificationManager.IMPORTANCE_LOW
+        ).apply { description = "保持实时屏幕翻译运行" }
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+            .createNotificationChannel(channel)
         val notif = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -1042,7 +1084,7 @@ class LiveTranslateService : Service() {
         val channelId = "live_translate_service"
         val contentIntent = PendingIntent.getActivity(
             this, 0,
-            Intent(this, LiveTranslateActivity::class.java),
+            Intent(this, if (ocrMode) MainActivity::class.java else LiveTranslateActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val pauseIntent = PendingIntent.getService(
@@ -1066,6 +1108,16 @@ class LiveTranslateService : Service() {
             Intent(this, LiveTranslateService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+
+        if (ocrMode) {
+            return NotificationCompat.Builder(this, channelId)
+                .setContentTitle(getString(R.string.mode_ocr_notify))
+                .setContentText(getString(if (paused) R.string.mode_ocr_pending else R.string.mode_ocr_reading))
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setOngoing(true).setContentIntent(contentIntent)
+                .addAction(0, getString(R.string.mode_ocr_end), stopIntent)
+                .build()
+        }
 
         val state = when {
             paused -> "已暂停"
@@ -1111,6 +1163,9 @@ class LiveTranslateService : Service() {
         session.invalidate()
         mutableState.value = UiState(Phase.STOPPING, requestCount)
         loopJob?.cancel()
+        ocrSession?.close()
+        ocrSession = null
+        if (ocrMode) OverlayService.hideForCapture(false)
         endRegionSelect()
         grabber?.stop()
         grabber = null
@@ -1239,11 +1294,19 @@ class LiveTranslateService : Service() {
 
         fun isRunning(): Boolean = instance?.running == true
 
-        fun startCapture(ctx: Context, resultCode: Int, data: Intent) {
+        private const val EXTRA_OCR = "ocr_reading"
+        fun ocrRunning() = instance?.ocrMode == true && isRunning()
+
+        internal fun ownForeground(own: Boolean) {
+            instance?.ocrSession?.foreground(own)
+        }
+
+        fun startCapture(ctx: Context, resultCode: Int, data: Intent, ocr: Boolean = false) {
             if (state.value.phase != Phase.STOPPED) return
             mutableState.value = UiState(Phase.STARTING)
             try {
                 ctx.startForegroundService(Intent(ctx, LiveTranslateService::class.java).apply {
+                    putExtra(EXTRA_OCR, ocr)
                     putExtra(EXTRA_RESULT_CODE, resultCode)
                     putExtra(EXTRA_RESULT_DATA, data)
                 })

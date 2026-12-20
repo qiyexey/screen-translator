@@ -4,14 +4,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.annotation.ColorRes
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.hunter.screentranslator.App
@@ -25,7 +23,7 @@ import com.hunter.screentranslator.service.OverlayService
  * 权限状态、引擎密钥、朗读、悬浮球外观、语音识别五件互不相干的事）。抽到基类
  * 避免每个页面各抄一份，也保证"判定无障碍是否开启"这类逻辑只有一处实现。
  */
-abstract class BaseActivity : AppCompatActivity() {
+abstract class BaseActivity : ThemedActivity() {
 
     protected fun toast(msg: String) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -41,7 +39,7 @@ abstract class BaseActivity : AppCompatActivity() {
     /** 权限齐全时自动拉起悬浮窗服务（双保险：无障碍服务连接时也会拉起） */
     protected fun maybeStartOverlay() {
         if (!App.prefs.overlayEnabled) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) return
+        if (!Settings.canDrawOverlays(this)) return
         runCatching { OverlayService.start(this) }
     }
 
@@ -62,44 +60,22 @@ abstract class BaseActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 取自定义语义色（`md_success` / `md_warning` / `bg_primary` 这类非 M3 标准角色）。
-     *
-     * v1.18.0：**参数从"资源名"改成资源 ID**。
-     *
-     * 原来是 `resColor("md_success")`，内部走 `resources.getIdentifier(name, "color", ...)`。
-     * 这在运行时按名字查表，编译期完全看不见 —— 于是 `md_success` / `md_warning` /
-     * `bg_primary` / `bg_card` / `text_primary` / `text_secondary` 这 6 个颜色
-     * 在 XML 里没有任何静态引用。一旦开启 `shrinkResources`（v1.18.0 已开），
-     * 它们会被判定为"无人使用"直接删掉，取色返回 0 → 走到 fallback 的硬编码浅色
-     * → **引导页在深色模式下静默变成浅底浅字**，而且不报任何错。
-     *
-     * 换成资源 ID 后：编译期就能校验存在性，资源收缩也能正确看到引用，
-     * 顺带省掉每次取色的字符串查表开销。
-     */
+    /** 成功和警告状态使用独立的语义色，其他界面颜色通过 themeColor 读取。 */
     protected fun resColor(@ColorRes id: Int): Int = ContextCompat.getColor(this, id)
 
-    /**
-     * 一键申请忽略电池优化（防 ROM 杀后台导致无障碍掉线）。
-     * 不支持直接弹窗的 ROM 退回列表页；两者都失败则如实告知，不假装成功。
-     */
-    protected fun requestIgnoreBatteryOptimizations() {
+    /** 交给系统电池设置管理，用户可自行选择是否豁免。 */
+    protected fun openBatterySettings() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         if (pm.isIgnoringBatteryOptimizations(packageName)) {
             toast(getString(R.string.base_t02))
             return
         }
-        runCatching {
-            startActivity(
-                Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$packageName")
-                )
-            )
-        }.onFailure {
-            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-                .onFailure { toast(getString(R.string.base_t01)) }
-        }
+        runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            .onFailure {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }.onFailure { toast(getString(R.string.base_t01)) }
+            }
     }
 
     protected fun dp(value: Int): Int = TypedValue.applyDimension(

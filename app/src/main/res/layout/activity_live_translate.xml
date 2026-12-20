@@ -3,7 +3,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
     <!-- M3 TopAppBar（v1.19.0）：替代原来手写的"返回"文字按钮 + 标题 TextView -->
@@ -84,6 +83,47 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- 控制按钮 -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStart"
+                style="@style/Widget.ScreenTranslator.Button.Filled"
+                app:icon="@drawable/ic_bolt"
+                android:minHeight="60dp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/live_translate_btn_start" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPause"
+                style="@style/Widget.ScreenTranslator.Button.Outlined"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/live_translate_btn_pause"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRetry"
+                style="@style/Widget.ScreenTranslator.Button.Outlined"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/live_translate_retry"
+                app:icon="@drawable/ic_refresh"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStop"
+                style="@style/Widget.ScreenTranslator.Button.Outlined"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/live_translate_btn_stop"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
             <!-- 翻译区域 -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.ScreenTranslator.Card"
@@ -151,36 +191,31 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- v1.15.6：最近一次实际送出的图（判断故障归属的关键证据） -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="@string/live_translate_t08"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchGameDialogue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/game_dialogue"
+                    android:textSize="14sp"
+                    android:textColor="?attr/colorOnSurface" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/game_dialogue_hint"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp" />
 
-            <ImageView
-                android:id="@+id/ivLastCrop"
-                android:layout_width="match_parent"
-                android:layout_height="150dp"
-                android:layout_marginTop="8dp"
-                android:adjustViewBounds="true"
-                android:background="@drawable/bg_translation_panel"
-                android:contentDescription="@string/live_translate_iv_last_crop_content_description"
-                android:padding="8dp"
-                android:scaleType="fitCenter" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/adjust"
+                style="@style/Widget.ScreenTranslator.Button.Outlined"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:minHeight="56dp"
+                android:text="@string/live_adjust" app:icon="@drawable/ic_settings" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/live_translate_t16"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
-                android:lineSpacingExtra="2dp" />
-
+            <LinearLayout android:id="@+id/adjustments" android:visibility="gone" android:orientation="vertical"
+                android:background="@drawable/bg_v2_sheet" android:paddingHorizontal="16dp"
+                android:layout_width="match_parent" android:layout_height="wrap_content">
             <!-- 参数 -->
             <TextView
                 android:layout_width="wrap_content"
@@ -220,7 +255,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="56dp"
                     android:gravity="end"
-                    android:text="1000ms"
+
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -254,7 +289,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="56dp"
                     android:gravity="end"
-                    android:text="8"
+
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -316,7 +351,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="56dp"
                     android:gravity="end"
-                    android:text="95%"
+
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -418,7 +453,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="56dp"
                     android:gravity="end"
-                    android:text="1.00×"
+
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -461,7 +496,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:minWidth="24dp"
-                    android:text="X"
+                    android:text="@string/axis_x"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
 
@@ -480,7 +515,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="56dp"
                     android:gravity="end"
-                    android:text="0dp"
+
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -495,7 +530,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:minWidth="24dp"
-                    android:text="Y"
+                    android:text="@string/axis_y"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
 
@@ -514,49 +549,45 @@
                     android:layout_height="wrap_content"
                     android:minWidth="56dp"
                     android:gravity="end"
-                    android:text="0dp"
+
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- 控制按钮 -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStart"
-                android:layout_width="match_parent"
+            </LinearLayout>
+            <LinearLayout android:id="@+id/cropPreview" android:visibility="gone" android:orientation="vertical"
+                android:layout_width="match_parent" android:layout_height="wrap_content">
+            <!-- v1.15.6：最近一次实际送出的图（判断故障归属的关键证据） -->
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:text="@string/live_translate_btn_start" />
+                android:layout_marginTop="16dp"
+                android:text="@string/live_translate_t08"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="15sp"
+                android:textStyle="bold" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPause"
-                style="@style/Widget.ScreenTranslator.Button.Outlined"
+            <ImageView
+                android:id="@+id/ivLastCrop"
+                android:layout_width="match_parent"
+                android:layout_height="150dp"
+                android:layout_marginTop="8dp"
+                android:adjustViewBounds="true"
+                android:background="@drawable/bg_translation_panel"
+                android:contentDescription="@string/live_translate_iv_last_crop_content_description"
+                android:padding="8dp"
+                android:scaleType="fitCenter" />
+
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/live_translate_btn_pause"
+                android:layout_marginTop="6dp"
+                android:text="@string/live_translate_t16"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:visibility="gone" />
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnRetry"
-                style="@style/Widget.ScreenTranslator.Button.Outlined"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/live_translate_retry"
-                app:icon="@drawable/ic_refresh"
-                android:visibility="gone" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStop"
-                style="@style/Widget.ScreenTranslator.Button.Outlined"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/live_translate_btn_stop"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:visibility="gone" />
-
+            </LinearLayout>
             <TextView
                 android:id="@+id/tvLog"
                 android:layout_width="match_parent"

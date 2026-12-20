@@ -9,7 +9,6 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -89,11 +88,7 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
 
     private val layoutParams: WindowManager.LayoutParams =
         WindowManager.LayoutParams().apply {
-            type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE
+            type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             format = PixelFormat.RGBA_8888
             flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -210,9 +205,10 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
 
         // 卡片本体和底栏都能拖；内容区可滚动时由 ScrollView 自己处理，滚到头才交还拖动
         val drag = TouchListener()
-        setOnTouchListener(drag)
-        footer.setOnTouchListener(drag)
-        body.setOnTouchListener(drag)
+        for (surface in listOf<View>(this, footer, body)) {
+            surface.setOnClickListener { toggleSource() }
+            surface.setOnTouchListener(drag)
+        }
     }
 
     /** 底栏图标按钮：32dp 可点区域，统一浅灰着色 */
@@ -612,7 +608,6 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
                         App.prefs.panelY = layoutParams.y
                     } else {
                         v.performClick()
-                        toggleSource()
                     }
                 }
             }

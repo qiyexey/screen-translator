@@ -48,10 +48,11 @@ android {
 
     defaultConfig {
         applicationId = "com.hunter.screentranslator"
+        manifestPlaceholders["launcherName"] = "@string/app_name"
         minSdk = 26
         targetSdk = 35
-        versionCode = 78
-        versionName = "1.29.2"
+        versionCode = 97
+        versionName = "2.1.1"
 
         ndk {
             // v1.11.0：ML Kit 的 OCR 原生库每个 ABI 各带一份，四份合计约 41MB
@@ -110,6 +111,10 @@ android {
             )
         }
         debug {
+            if (providers.gradleProperty("previewBuild").orNull == "true") {
+                applicationIdSuffix = ".preview"
+                manifestPlaceholders["launcherName"] = "屏幕翻译 2.0 预览"
+            }
             // 调试包不动：不混淆、用自动生成的 debug.keystore，保持可断点调试。
             isMinifyEnabled = false
         }
@@ -190,16 +195,15 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // AndroidX core
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.9.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
-    implementation("androidx.lifecycle:lifecycle-service:2.8.4")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
 
     // Material Design
-    implementation("com.google.android.material:material:1.12.0")
+    implementation("com.google.android.material:material:1.13.0")
 
     // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     // OkHttp for network calls
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
@@ -209,14 +213,12 @@ dependencies {
     // 它是 dex 里 kotlin/reflect/jvm/internal/impl/** 那 1822 条引用的唯一来源，
     // 即 kotlin-reflect 整个包 —— 移除后 dex 明显变小，R8 也不再需要为反射留规则。
 
-    // v1.11.0：拍照翻译 —— CameraX 取景。
-    // v1.18.0：compileSdk 已升到 35，CameraX 的版本上限不再是约束，
-    // 但这里**暂不跟着升** —— 换版本会引入行为差异，与本次"安全合规"目标无关，
-    // 留作独立一次改动单独验证。
-    implementation("androidx.camera:camera-core:1.3.4")
-    implementation("androidx.camera:camera-camera2:1.3.4")
-    implementation("androidx.camera:camera-lifecycle:1.3.4")
-    implementation("androidx.camera:camera-view:1.3.4")
+    // CameraX 1.4.2 ships a 16 KB-aligned arm64 image-processing library.
+    val cameraVersion = "1.4.2"
+    implementation("androidx.camera:camera-core:$cameraVersion")
+    implementation("androidx.camera:camera-camera2:$cameraVersion")
+    implementation("androidx.camera:camera-lifecycle:$cameraVersion")
+    implementation("androidx.camera:camera-view:$cameraVersion")
 
     // v1.11.0：端侧 OCR。用 **bundled** 变体（模型打进 APK），运行时不需要 GMS ——
     // 与 v1.7.0 Whisper 引擎同样的取向：无 GMS 国产 ROM 也要能用。

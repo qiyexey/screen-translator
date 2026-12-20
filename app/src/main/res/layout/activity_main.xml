@@ -1,18 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  首页（v1.21.0 视觉与信息架构重构）
-
-  设计原则：
-  1. 高频操作就在首页：语言、翻译引擎、文字/图片/拍照/语音入口不再藏进设置。
-  2. 只保留一个视觉主角：输入翻译卡；实时屏幕翻译作为品牌功能使用强调色卡片。
-  3. 所有可点击控件至少 48dp，图标与文字并用，不再靠裸 emoji 或很小的点击热区。
-  4. 权限是“运行状态”，不是普通设置，因此放在首页底部按需修复。
--->
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
     android:fillViewport="true">
 
     <LinearLayout
@@ -20,25 +10,47 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingStart="20dp"
-        android:paddingTop="16dp"
+        android:paddingTop="8dp"
         android:paddingEnd="20dp"
         android:paddingBottom="24dp">
 
-        <!-- 顶栏：标题是唯一主视觉；两个图标按钮保持 48dp 点击区 -->
+        <!-- 顶栏：标题是唯一主视觉；三个图标按钮保持 48dp 点击区 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <ImageView
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_icon_container"
+                android:contentDescription="@null"
+                android:padding="6dp"
+                android:src="@drawable/ic_translate" />
+
             <TextView
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/main_t01"
+                android:text="@string/app_name"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="26sp"
+                android:textSize="24sp"
                 android:textStyle="bold" />
+
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPalette"
+                style="@style/Widget.ScreenTranslator.Button.Icon"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/theme_title"
+                android:text=""
+                app:icon="@drawable/ic_palette"
+                app:iconGravity="textStart"
+                app:iconPadding="0dp"
+                app:iconSize="23dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnHistory"
@@ -65,25 +77,38 @@
                 app:iconSize="23dp" />
         </LinearLayout>
 
-        <!-- 当前引擎：最常改的全局选项前移到首页，不再要求先进入设置索引页 -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnEngineQuick"
-            style="@style/Widget.ScreenTranslator.Button.Outlined"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:ellipsize="end"
-            android:gravity="center_vertical|start"
-            android:maxLines="2"
-            android:minHeight="48dp"
-            android:text="@string/main_engine_label"
-            android:textAllCaps="false"
-            android:textColor="?attr/colorOnSurface"
-            app:icon="@drawable/ic_translate"
-            app:iconGravity="textStart"
-            app:iconPadding="10dp"
-            app:iconSize="20dp"
-            app:strokeColor="?attr/colorOutlineVariant" />
+        <LinearLayout android:id="@+id/btnImmersive"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:padding="20dp"
+            android:gravity="center_vertical" android:clickable="true" android:focusable="true"
+            android:background="@drawable/bg_live_feature" android:foreground="?attr/selectableItemBackground">
+
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:orientation="vertical">
+
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/home_read" android:background="@drawable/bg_live_badge"
+                    android:textColor="?attr/heroAccent" android:textSize="12sp" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:text="@string/immersive_title"
+                    android:textColor="#FFFFFF" android:textSize="27sp" android:textStyle="bold" />
+                <TextView android:id="@+id/tvImmersive"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp" android:text="@string/immersive_hint"
+                    android:textColor="?attr/heroAccent" android:textSize="13sp" android:lineSpacingExtra="2dp" />
+                <TextView android:id="@+id/heroAction"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp" android:background="@drawable/bg_v2_cta"
+                    android:paddingVertical="9dp" android:paddingHorizontal="16dp"
+                    android:gravity="center_vertical" android:textStyle="bold" android:drawablePadding="6dp"
+                    android:text="@string/home_setup" android:textColor="?attr/heroStart" android:textSize="14sp"
+                    app:drawableEndCompat="@drawable/ic_chevron_right" app:drawableTint="?attr/heroStart" />
+            </LinearLayout>
+
+            <ImageView android:layout_width="106dp" android:layout_height="118dp"
+                android:layout_marginStart="4dp" android:src="@drawable/ic_live_languages"
+                android:contentDescription="@null" />
+        </LinearLayout>
 
         <!-- 语言对：高频操作，以一个完整的圆角容器表达“这是同一组” -->
         <com.google.android.material.card.MaterialCardView
@@ -91,228 +116,206 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
+            app:strokeWidth="0dp" app:cardCornerRadius="22dp" app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="4dp">
-
-                <!-- MaterialAutoCompleteTextView 必须有 TextInputLayout 祖先；见 themes.xml -->
-                <com.google.android.material.textfield.TextInputLayout
-                    style="@style/Widget.ScreenTranslator.DropdownLayout.Borderless"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1">
-
-                    <com.google.android.material.textfield.MaterialAutoCompleteTextView
-                        android:id="@+id/tvSrcLang"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="start|center_vertical"
-                        android:inputType="none"
-                        android:minHeight="52dp"
-                        android:paddingHorizontal="4dp"
-                        android:text="@string/main_tv_src_lang"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSwapLang"
-                    style="@style/Widget.ScreenTranslator.Button.Icon"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:contentDescription="@string/main_swap_language_content_description"
-                    android:text=""
-                    app:icon="@drawable/ic_swap_horiz"
-                    app:iconSize="24dp" />
-
-                <com.google.android.material.textfield.TextInputLayout
-                    style="@style/Widget.ScreenTranslator.DropdownLayout.Borderless"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1">
-
-                    <com.google.android.material.textfield.MaterialAutoCompleteTextView
-                        android:id="@+id/tvTargetLang"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="end|center_vertical"
-                        android:inputType="none"
-                        android:minHeight="52dp"
-                        android:paddingHorizontal="4dp"
-                        android:text="@string/main_tv_target_lang"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-                </com.google.android.material.textfield.TextInputLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <TextView
-            style="@style/TextAppearance.ScreenTranslator.Label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:layout_marginStart="4dp"
-            android:text="@string/main_section_quick"
-            android:textAllCaps="false" />
-
-        <!-- 输入翻译：首屏主操作。次级入口用带文字的 48dp 按钮，不再只放小图标。 -->
-        <com.google.android.material.card.MaterialCardView
-            style="@style/Widget.ScreenTranslator.Card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="12dp">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnInputTranslate"
-                    style="@style/Widget.ScreenTranslator.Button.Text"
-                    android:layout_width="match_parent"
-                    android:layout_height="92dp"
-                    android:gravity="top|start"
-                    android:paddingStart="12dp"
-                    android:paddingTop="14dp"
-                    android:text="@string/main_btn_input_translate"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="18sp"
-                    app:icon="@drawable/ic_edit"
-                    app:iconGravity="textStart"
-                    app:iconPadding="10dp"
-                    app:iconSize="22dp" />
-
-                <com.google.android.material.divider.MaterialDivider
-                    style="@style/Widget.ScreenTranslator.Divider"
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginHorizontal="8dp" />
+                android:orientation="vertical">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:orientation="horizontal">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="4dp">
+
+                    <!-- MaterialAutoCompleteTextView 必须有 TextInputLayout 祖先；见 themes.xml -->
+                    <com.google.android.material.textfield.TextInputLayout
+                        style="@style/Widget.ScreenTranslator.DropdownLayout.Borderless"
+                        app:boxStrokeWidth="0dp" app:boxStrokeWidthFocused="0dp"
+                        app:boxBackgroundColor="?attr/colorSurfaceContainerLow"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1">
+
+                        <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                            android:id="@+id/tvSrcLang"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:inputType="none"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:minHeight="52dp"
+                            android:paddingVertical="0dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/main_tv_src_lang"
+                            android:textColor="?attr/colorPrimary"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </com.google.android.material.textfield.TextInputLayout>
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnImageTranslate"
-                        style="@style/Widget.ScreenTranslator.Button.Text"
-                        android:layout_width="0dp"
+                        android:id="@+id/btnSwapLang"
+                        style="@style/Widget.ScreenTranslator.Button.Icon"
+                        android:layout_width="48dp"
                         android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:contentDescription="@string/main_btn_image_translate_content_description"
-                        android:text="@string/main_quick_image"
-                        android:textColor="?attr/colorPrimary"
-                        app:icon="@drawable/ic_image"
-                        app:iconGravity="textStart"
-                        app:iconPadding="6dp"
-                        app:iconSize="20dp" />
+                        android:contentDescription="@string/main_swap_language_content_description"
+                        android:text=""
+                        app:icon="@drawable/ic_swap_horiz"
+                        app:iconSize="22dp"
+                        app:backgroundTint="?attr/colorPrimaryContainer"
+                        app:iconTint="?attr/colorPrimary" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnCameraTranslate"
-                        style="@style/Widget.ScreenTranslator.Button.Text"
+                    <com.google.android.material.textfield.TextInputLayout
+                        style="@style/Widget.ScreenTranslator.DropdownLayout.Borderless"
+                        app:boxStrokeWidth="0dp" app:boxStrokeWidthFocused="0dp"
+                        app:boxBackgroundColor="?attr/colorSurfaceContainerLow"
                         android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:contentDescription="@string/main_btn_camera_translate_content_description"
-                        android:text="@string/main_quick_camera"
-                        android:textColor="?attr/colorPrimary"
-                        app:icon="@drawable/ic_camera"
-                        app:iconGravity="textStart"
-                        app:iconPadding="6dp"
-                        app:iconSize="20dp" />
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1">
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnVoiceTranslate"
-                        style="@style/Widget.ScreenTranslator.Button.Text"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:contentDescription="@string/main_btn_voice_translate_content_description"
-                        android:text="@string/main_quick_voice"
-                        android:textColor="?attr/colorPrimary"
-                        app:icon="@drawable/ic_mic"
-                        app:iconGravity="textStart"
-                        app:iconPadding="6dp"
-                        app:iconSize="20dp" />
+                        <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                            android:id="@+id/tvTargetLang"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:inputType="none"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:minHeight="52dp"
+                            android:paddingVertical="0dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/main_tv_target_lang"
+                            android:textColor="?attr/colorPrimary"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- 产品核心能力：用 PrimaryContainer 建立明确的视觉重心 -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            app:cardBackgroundColor="?attr/colorPrimaryContainer"
-            app:cardCornerRadius="@dimen/md_corner_lg"
-            app:cardElevation="0dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="18dp">
-
-                <TextView
-                    style="@style/TextAppearance.ScreenTranslator.Label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/main_live_badge"
-                    android:textColor="?attr/colorOnPrimaryContainer"
-                    android:textStyle="bold" />
-
-                <TextView
-                    style="@style/TextAppearance.ScreenTranslator.Title"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:text="@string/main_live_title"
-                    android:textColor="?attr/colorOnPrimaryContainer" />
-
-                <TextView
-                    style="@style/TextAppearance.ScreenTranslator.Body"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:lineSpacingExtra="2dp"
-                    android:text="@string/main_live_desc"
-                    android:textColor="?attr/colorOnPrimaryContainer" />
-
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnLiveTranslate"
-                    style="@style/Widget.ScreenTranslator.Button.Filled"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:text="@string/main_live_action"
-                    app:icon="@drawable/ic_image"
-                    app:iconGravity="textStart"
-                    app:iconPadding="8dp"
-                    app:iconSize="20dp" />
+                    android:id="@+id/btnInputTranslate" style="@style/Widget.ScreenTranslator.Button.Text"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="12dp" android:layout_marginBottom="10dp"
+                    android:gravity="start|center_vertical" android:minHeight="58dp"
+                    android:paddingHorizontal="16dp" android:text="@string/main_btn_input_translate"
+                    android:textColor="?attr/colorOnSurfaceVariant" android:textSize="16sp"
+                    app:backgroundTint="?attr/colorSurfaceContainer" app:cornerRadius="16dp"
+                    app:icon="@drawable/ic_edit" app:iconPadding="12dp" app:iconTint="?attr/colorPrimary" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 权限以“运行状态”呈现；用户只有异常时才需要进入完整权限页。 -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:baselineAligned="false" android:layout_marginTop="16dp">
+            <TextView android:id="@+id/btnImageTranslate"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:gravity="center" android:clickable="true" android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/main_btn_image_translate_content_description" android:text="@string/main_quick_image"
+                app:drawableTopCompat="@drawable/v2_quick_image" android:drawablePadding="6dp"
+                android:textSize="14sp" android:textColor="?attr/colorOnSurface" />
+            <TextView android:id="@+id/btnCameraTranslate"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:gravity="center" android:clickable="true" android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/main_btn_camera_translate_content_description" android:text="@string/main_quick_camera"
+                app:drawableTopCompat="@drawable/v2_quick_camera" android:drawablePadding="6dp"
+                android:textSize="14sp" android:textColor="?attr/colorOnSurface" />
+            <TextView android:id="@+id/btnVoiceTranslate"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:gravity="center" android:clickable="true" android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/main_btn_voice_translate_content_description" android:text="@string/main_quick_voice"
+                app:drawableTopCompat="@drawable/v2_quick_mic" android:drawablePadding="6dp"
+                android:textSize="14sp" android:textColor="?attr/colorOnSurface" />
+            <TextView android:id="@+id/btnCaptions"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:gravity="center" android:clickable="true" android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/v2_captions" android:text="@string/home_short_sub"
+                app:drawableTopCompat="@drawable/v2_quick_volume" android:drawablePadding="6dp"
+                android:textSize="14sp" android:textColor="?attr/colorOnSurface" />
+        </LinearLayout>
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/home_modes" android:textSize="18sp" android:textStyle="bold"
+            android:layout_marginTop="22dp" android:layout_marginBottom="10dp"
+            android:textColor="?attr/colorOnSurface" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:background="@drawable/bg_v2_sheet" android:orientation="vertical" android:paddingVertical="4dp">
+            <LinearLayout android:id="@+id/btnLiveTranslate"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingHorizontal="16dp" android:paddingVertical="12dp" android:gravity="center_vertical"
+                android:clickable="true" android:focusable="true" android:background="?attr/selectableItemBackground">
+                <ImageView android:layout_width="24dp" android:layout_height="24dp"
+                    android:contentDescription="@null" android:src="@drawable/ic_bolt" app:tint="?attr/colorPrimary" />
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:orientation="vertical"
+                    android:layout_marginHorizontal="12dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/main_live_title" android:textColor="?attr/colorOnSurface"
+                        android:textSize="16sp" android:textStyle="bold" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/main_live_desc" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="13sp"
+                        android:layout_marginTop="3dp" />
+                </LinearLayout>
+                <TextView android:id="@+id/tvLiveState" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:background="@drawable/bg_v2_tool" android:paddingVertical="4dp" android:paddingHorizontal="8dp"
+                    android:text="@string/ui_idle" android:textSize="12sp" android:textColor="?attr/colorOnSurfaceVariant" />
+                <ImageView android:layout_width="18dp" android:layout_height="18dp"
+                    android:contentDescription="@null" android:src="@drawable/ic_chevron_right" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/btnCenter"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingHorizontal="16dp" android:paddingVertical="12dp" android:gravity="center_vertical"
+                android:clickable="true" android:focusable="true" android:background="?attr/selectableItemBackground">
+                <ImageView android:layout_width="24dp" android:layout_height="24dp"
+                    android:contentDescription="@null" android:src="@drawable/ic_settings" app:tint="?attr/colorPrimary" />
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:orientation="vertical"
+                    android:layout_marginHorizontal="12dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/v2_center" android:textColor="?attr/colorOnSurface"
+                        android:textSize="16sp" android:textStyle="bold" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/v2_home" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="13sp"
+                        android:layout_marginTop="3dp" />
+                </LinearLayout>
+
+                <ImageView android:layout_width="18dp" android:layout_height="18dp"
+                    android:contentDescription="@null" android:src="@drawable/ic_chevron_right" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/btnEngineQuick"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingHorizontal="16dp" android:paddingVertical="12dp" android:gravity="center_vertical"
+                android:clickable="true" android:focusable="true" android:background="?attr/selectableItemBackground">
+                <ImageView android:layout_width="24dp" android:layout_height="24dp"
+                    android:contentDescription="@null" android:src="@drawable/ic_translate" app:tint="?attr/colorPrimary" />
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:orientation="vertical"
+                    android:layout_marginHorizontal="12dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/ui_engine" android:textColor="?attr/colorOnSurface"
+                        android:textSize="16sp" android:textStyle="bold" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:id="@+id/tvHomeEngine" android:maxLines="1" android:ellipsize="end" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="13sp"
+                        android:layout_marginTop="3dp" />
+                </LinearLayout>
+
+                <ImageView android:layout_width="18dp" android:layout_height="18dp"
+                    android:contentDescription="@null" android:src="@drawable/ic_chevron_right" />
+            </LinearLayout>
+        </LinearLayout>
         <com.google.android.material.card.MaterialCardView
             style="@style/Widget.ScreenTranslator.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerLowest"
+            android:layout_marginTop="14dp"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
             app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:strokeWidth="0dp">
 
             <LinearLayout
                 android:layout_width="match_parent"

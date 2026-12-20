@@ -526,10 +526,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
         when {
             !engineReady -> {
                 b.tvSpeechHint.text =
-                    "还不能翻译：当前引擎「${engine.displayName}」没有配置，" +
-                            "语音能识别但译文这一栏会一直空着。\n" +
-                            "两条出路：点右侧「处理」切到免密钥的必应网页版（立刻可用），" +
-                            "或去填好这家引擎的密钥。"
+                    getString(R.string.voice_no_engine, engine.displayName)
                 b.btnSpeechFix.text = "去配置"
                 speechFixAction = SpeechFix.ENGINE
             }
@@ -648,7 +645,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
      */
     private fun refreshListeningHint() {
         if (!listening) return
-        b.tvStatus.text = "● 正在聆听（说 ${listenLangNames[langIndex]}）"
+        b.tvStatus.text = getString(R.string.voice_listening_lang, listenLangNames[langIndex])
     }
 
     private fun toggle() {
@@ -720,7 +717,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             ?.reason ?: "翻译引擎还没有配置"
         // 已经就是必应网页版却仍未配好，属于异常情况（它的 keyless=true 恒为 Ready），
         // 这时不该再显示"切到必应"这个按钮。
-        val canUseBing = engine != TranslationEngine.BING_WEB
+        val canUseBing = engine != TranslationEngine.BING_WEB && com.hunter.screentranslator.util.Experience.routing != 2
 
         AlertDialog.Builder(this)
             .setTitle("还不能翻译")
@@ -776,7 +773,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     private fun ensureRecognizer(): Boolean {
         if (recognizer != null) return true
         val created = runCatching {
-            val default = if (SpeechRecognizer.isRecognitionAvailable(this)) {
+            val default = if (!com.hunter.screentranslator.util.Experience.deviceSpeech && SpeechRecognizer.isRecognitionAvailable(this)) {
                 SpeechRecognizer.createSpeechRecognizer(this)
                     ?.also {
                         usingOnDeviceRecognizer = false
@@ -807,6 +804,16 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     }
 
     private fun startSystem() {
+        if (com.hunter.screentranslator.util.Experience.deviceSpeech) {
+            if (!hasOnDeviceRecognizer()) {
+                toast(getString(R.string.v2_speech_missing))
+                return
+            }
+            if (!usingOnDeviceRecognizer) {
+                recognizer?.destroy()
+                recognizer = null
+            }
+        }
         if (!hasSystemRecognizer()) {
             // v1.22.0：这里只刷新提示条 + toast，**不弹窗**（弹窗会吃掉本次点击）。
             refreshEngineUi()
@@ -1221,6 +1228,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
      */
     private fun launchSpeechActivity() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            if (usingOnDeviceRecognizer) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             // 系统语音输入界面使用通用 BCP-47 标签，中文不使用 SODA 专用标签。
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, systemLanguageTag())
@@ -1249,6 +1257,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             return
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            if (usingOnDeviceRecognizer) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             // ★ v1.24.0：**必须把语言告诉引擎**（见 [listenLangs] 上方长注释）。
             //
@@ -1415,7 +1424,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             val wav = withContext(Dispatchers.Default) { WavUtils.pcmToWav(pcm, sampleRate, 1) }
             val whisper = WhisperClient(App.prefs.asrBaseUrl, App.prefs.asrApiKey, App.prefs.asrModel)
             val text = whisper.transcribe(wav, langHint).getOrElse { e ->
-                b.tvStatus.text = "● 转写失败：${e.message?.take(60)}"
+                b.tvStatus.text = getString(R.string.voice_transcription_error, e.message?.take(60))
                 return@withLock
             }
             if (text.isBlank()) {
@@ -1451,7 +1460,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     override fun onReadyForSpeech(params: Bundle?) {
         // 服务绑定成功不等于识别成功；网络错误后重连也会回调这里。
         // 只有真正返回文字时才能清零，否则网络错误会无限重试。
-        b.tvStatus.text = "● 正在聆听（说 ${listenLangNames[langIndex]}）"
+        b.tvStatus.text = getString(R.string.voice_listening_lang, listenLangNames[langIndex])
     }
 
     override fun onBeginningOfSpeech() {}
@@ -1535,7 +1544,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
 
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                 stopAll()
-                b.tvStatus.text = "● $name"
+                b.tvStatus.text = getString(R.string.voice_status_name, name)
                 startWithPermission()
             }
 
@@ -1549,16 +1558,16 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
                 if (consecutiveErrors >= maxConsecutiveErrors) {
                     // 连续失败说明这条路根本走不通，别再 300ms 一次地空转了。
                     stopAll()
-                    b.tvStatus.text = "● 识别失败：$name"
+                    b.tvStatus.text = getString(R.string.voice_recognition_error, name)
                     showSpeechHelp(name)
                 } else if (listening) {
-                    b.tvStatus.text = "● $name，重试中（$consecutiveErrors/$maxConsecutiveErrors）"
+                    b.tvStatus.text = getString(R.string.voice_status_retry, name, consecutiveErrors, maxConsecutiveErrors)
                     scheduleRestart(800)
                 }
             }
 
             else -> {
-                b.tvStatus.text = "● $name，已停止"
+                b.tvStatus.text = getString(R.string.voice_status_stopped, name)
                 stopAll()
             }
         }
@@ -1609,7 +1618,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
                     b.scrollResult.post { b.scrollResult.fullScroll(ScrollView.FOCUS_DOWN) }
                 },
                 onFailure = {
-                    if (isFinal) b.tvResult.text = "翻译失败：${it.message ?: "未知错误"}"
+                    if (isFinal) b.tvResult.text = getString(R.string.translate_error_message, it.message ?: getString(R.string.translation_unknown_error))
                 }
             )
         }

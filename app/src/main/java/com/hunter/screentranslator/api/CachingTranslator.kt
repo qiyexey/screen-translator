@@ -50,7 +50,10 @@ class CachingTranslator(
         // 本来就是为"引擎 + 端点 + 模型"这类会影响译文的因素准备的。
         val scoped = scopeKey(sourceLang)
 
-        TranslationCache.get(scoped, targetLang, src)?.let { return Result.success(it) }
+        TranslationCache.get(scoped, targetLang, src)?.let {
+            Usage.record("hits" to 1L)
+            return Result.success(it)
+        }
 
         val result = delegate.translate(text, targetLang, sourceLang)
         // 只缓存成功的译文。失败（断网/额度耗尽/鉴权错）绝不能进缓存，

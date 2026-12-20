@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/topAppBar"
+        style="@style/Widget.ScreenTranslator.Toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        app:navigationIcon="@drawable/ic_arrow_back"
+        app:navigationContentDescription="@string/common_btn_back_content_description"
+        app:title="@string/v2_center" />
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/tabs"
+        android:layout_marginHorizontal="18dp" android:layout_marginTop="6dp"
+        android:background="@drawable/bg_v2_sheet"
+        app:tabIndicatorFullWidth="false" app:tabIndicatorColor="?attr/colorPrimary"
+        app:tabTextColor="?attr/colorOnSurfaceVariant" app:tabSelectedTextColor="?attr/colorPrimary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/scroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="18dp">
+            <LinearLayout android:id="@+id/reading"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:visibility="visible" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/v2_title1" app:drawableEndCompat="@drawable/ic_translate" android:textSize="23sp" android:textStyle="bold"
+                    android:background="@drawable/bg_live_feature" android:paddingHorizontal="22dp"
+                    android:paddingVertical="20dp" android:textColor="#FFFFFF" android:gravity="center_vertical"
+                    android:layout_marginBottom="10dp" app:drawableTint="?attr/heroAccent" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_home"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/rules" style="@style/Widget.ScreenTranslator.Button.Filled"
+                    android:text="@string/v2_rules" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_translate" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/reply" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_reply" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_swap_horiz" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/tone" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_tone" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_edit" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_tone_note"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/shortcuts" android:text="@string/v2_shortcut" android:minHeight="52dp" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_shortcut_help"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_rules_intro"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/audio"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:visibility="gone" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/v2_title3" app:drawableEndCompat="@drawable/ic_volume" android:textSize="23sp" android:textStyle="bold"
+                    android:background="@drawable/bg_live_feature" android:paddingHorizontal="22dp"
+                    android:paddingVertical="20dp" android:textColor="#FFFFFF" android:gravity="center_vertical"
+                    android:layout_marginBottom="10dp" app:drawableTint="?attr/heroAccent" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/status" android:text="@string/v2_live_off"
+                    android:padding="16dp" android:layout_marginVertical="8dp" android:textSize="15sp"
+                    android:lineSpacingExtra="4dp" android:background="@drawable/bg_v2_counter"
+                    android:textColor="?attr/colorOnSecondaryContainer" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_audio_intro"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/asr" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_asr" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_settings" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/play" style="@style/Widget.ScreenTranslator.Button.Filled"
+                    android:text="@string/v2_play" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_volume" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/mic" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_microphone" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_mic" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/stop" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_stop" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_bolt" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_caption_help"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_caption_stop_hint"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/bilingual" android:text="@string/v2_bilingual" android:minHeight="52dp" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/bottom" android:text="@string/v2_bottom" android:minHeight="52dp" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/export" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_export" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_share" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/clear" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_caption_clear" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_delete" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_history_hint"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/engines"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:visibility="gone" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/v2_title2" app:drawableEndCompat="@drawable/ic_bolt" android:textSize="23sp" android:textStyle="bold"
+                    android:background="@drawable/bg_live_feature" android:paddingHorizontal="22dp"
+                    android:paddingVertical="20dp" android:textColor="#FFFFFF" android:gravity="center_vertical"
+                    android:layout_marginBottom="10dp" app:drawableTint="?attr/heroAccent" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/route" style="@style/Widget.ScreenTranslator.Button.Filled"
+                    android:text="@string/v2_route" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_bolt" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_route_desc"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/local" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_local" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_shield" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/models" android:text="@string/v2_local"
+                    android:padding="16dp" android:layout_marginVertical="8dp" android:textSize="15sp"
+                    android:lineSpacingExtra="4dp" android:background="@drawable/bg_v2_counter"
+                    android:textColor="?attr/colorOnSecondaryContainer" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/ocr"
+                    style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:gravity="start|center_vertical"
+                    android:text="@string/v2_ocr"
+                    app:icon="@drawable/ic_camera" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/v2_ocr_hint" android:textSize="14sp"
+                    android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/speech" android:text="@string/v2_speech" android:minHeight="52dp" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_speech_desc"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/stats" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_usage" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_history" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/count" android:text="@string/v2_usage"
+                    android:padding="16dp" android:layout_marginVertical="8dp" android:textSize="15sp"
+                    android:lineSpacingExtra="4dp" android:background="@drawable/bg_v2_counter"
+                    android:textColor="?attr/colorOnSecondaryContainer" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_cost_hint"
+                    android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/price" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_price" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_edit" />
+                <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:id="@+id/reset" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                    app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
+                    android:text="@string/v2_reset" android:gravity="start|center_vertical"
+                    android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_delete" />
+            </LinearLayout>
+        </FrameLayout>
+    </androidx.core.widget.NestedScrollView>
+</LinearLayout>

@@ -4,7 +4,7 @@
 v1.20.0 源语言贯通性静态校验。
 
 本机没有 JDK / Android SDK，改完编译不了。而"源语言"这条链路横跨
-接口签名 → 13 个实现 → 缓存键 → 13 个调用点 → 2 个下拉框，
+接口签名 → 20 个实现 → 缓存键 → 16 个调用点 → 2 个下拉框，
 任何一处漏改都不是编译错误（因为参数有默认值），而是**运行时静默失效**：
 用户选了日语，某个引擎仍按自动识别走，译文错了却毫无提示。
 
@@ -153,12 +153,12 @@ for name, pos, fn in impls:
         bad.append("%s::%s" % (name, fn))
 
 check(
-    "13 个 translate/translateImage 覆写全部带上 sourceLang",
+    "20 个 translate/translateImage 覆写全部带上 sourceLang",
     not bad,
     "漏改：" + ", ".join(bad),
 )
-print("       共发现 %d 个覆写（应为 13：11 个 translate + 2 个 translateImage）" % len(impls))
-check("覆写数量符合预期（13）", len(impls) == 13, "实际 %d 个" % len(impls))
+print("       共发现 %d 个覆写（应为 20：14 个 translate + 6 个 translateImage）" % len(impls))
+check("覆写数量符合预期（20）", len(impls) == 20, "实际 %d 个" % len(impls))
 
 # ------------------------------------------------- 3. 缓存作用域已并入源语言
 caching = read("java/com/hunter/screentranslator/api/CachingTranslator.kt")
@@ -175,7 +175,7 @@ check(
 # ----------------------------------------------------- 4. 各引擎真的用了它
 engine_expect = {
     "BaiduTranslator.kt": [".add(\"from\", from)"],
-    "BingWebTranslator.kt": [".add(\"fromLang\", from)", "AUTO_DETECT"],
+    "BingWebTranslator.kt": [".add(if (path == LOOKUP_PATH) \"from\" else \"fromLang\", from)", "AUTO_DETECT"],
     "CaiyunTranslator.kt": ['"${sourceLang}2$targetLang"'],
     "GoogleTranslator.kt": ['addQueryParameter("source", googleLangCode(sourceLang))'],
     "MicrosoftTranslator.kt": ['append("&from=")'],
@@ -192,6 +192,9 @@ for fname, needles in engine_expect.items():
 # ---------------------------------------------------- 5. 调用点都传了值
 missing_calls = []
 call_files = [
+    "java/com/hunter/screentranslator/service/ImmersiveSession.kt",
+    "java/com/hunter/screentranslator/service/CaptionService.kt",
+    "java/com/hunter/screentranslator/service/DraftEditor.kt",
     "java/com/hunter/screentranslator/service/LiveTranslateService.kt",
     "java/com/hunter/screentranslator/service/ScreenReaderService.kt",
     "java/com/hunter/screentranslator/ui/CameraTranslateActivity.kt",
@@ -209,7 +212,7 @@ for rel in call_files:
         # 只统计生产调用点：跳过 CachingTranslator 的 delegate 转发
         line_start = body.rfind("\n", 0, m.start()) + 1
         line = body[line_start: m.start()]
-        if "delegate" in line:
+        if "delegate" in line or line.rstrip().endswith("ImmersivePage"):
             continue
         call_count += 1
         # 向后取到本次调用的收尾括号，检查实参里有没有源语言
@@ -233,9 +236,9 @@ check(
     not missing_calls,
     "漏传：" + "; ".join(missing_calls),
 )
-print("       共发现 %d 个生产调用点（应为 13）" % call_count)
+print("       共发现 %d 个生产调用点（应为 16）" % call_count)
 # EngineSettingsActivity 有两个调用点：测试翻译和 Hy-MT 引擎自检。
-check("调用点数量符合预期（13）", call_count == 13, "实际 %d 个" % call_count)
+check("调用点数量符合预期（16）", call_count == 16, "实际 %d 个" % call_count)
 
 # -------------------------------------------------------- 6. Prefs 与 UI
 prefs = read("java/com/hunter/screentranslator/util/Prefs.kt")
@@ -349,7 +352,7 @@ check("图片页框选/显示几何也是 CENTER_CROP（与引擎同源）",
 
 strings = read("res/values/strings.xml")
 for sid in ["image_translate_mode_overlay", "image_translate_mode_region",
-            "image_translate_t18", "image_translate_t19", "image_translate_t20"]:
+            "image_overlay_done", "image_translate_t19", "image_region_hint"]:
     check("字符串 %s 已定义" % sid, ('name="%s"' % sid) in strings)
 check("带参数的文案用位置参数（%1$d）而非裸 %d（多语言会错位）",
       '%1$d/%2$d 行' in strings and '%1$d 行失败' in strings)
@@ -392,7 +395,8 @@ check("语音页「处理」按钮随故障类型切换动作（引擎 / 听写�
       "SpeechFix.ENGINE" in voice_code2 and "SpeechFix.SPEECH" in voice_code2
       and "EngineSettingsActivity::class.java" in voice_code2)
 check("语音页提示条同时覆盖「引擎没配」与「听写不可用」两种故障",
-      "还不能翻译：当前引擎" in voice_code2)
+      "if (!engineReady || noRecognizer) View.VISIBLE" in voice_code2
+      and "R.string.voice_no_engine" in voice_code2 and "尚未配置" in strings)
 
 print("-" * 72)
 if failures:

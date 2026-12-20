@@ -55,8 +55,7 @@ class PermissionActivity : BaseActivity() {
         }
 
         b.btnEnableOverlay.setOnClickListener {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                !Settings.canDrawOverlays(this)
+            if (!Settings.canDrawOverlays(this)
             ) {
                 val uri = Uri.parse("package:$packageName")
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri))
@@ -67,7 +66,7 @@ class PermissionActivity : BaseActivity() {
         }
 
         // v1.7.0：电池优化白名单（防 ROM 杀后台导致无障碍掉线）
-        b.btnBatteryOptimize.setOnClickListener { requestIgnoreBatteryOptimizations() }
+        b.btnBatteryOptimize.setOnClickListener { openBatterySettings() }
         b.btnRestoreHelp.setOnClickListener { showRestoreHelp() }
     }
 
@@ -78,24 +77,22 @@ class PermissionActivity : BaseActivity() {
 
     private fun updateStatus() {
         val ok = resColor(R.color.md_success)
-        val bad = themeColor(com.google.android.material.R.attr.colorError)
+        val bad = themeColor(androidx.appcompat.R.attr.colorError)
         val warn = resColor(R.color.md_warning)
 
         val enabled = isAccessibilityEnabled()
-        b.tvAccessibilityStatus.text = if (enabled) "✅ 已开启" else "❌ 未开启"
+        b.tvAccessibilityStatus.setText(if (enabled) R.string.ui_ready else R.string.ui_required)
         b.tvAccessibilityStatus.setTextColor(if (enabled) ok else bad)
         // 记住用户开启过无障碍（开机被 ROM 关掉时发提醒）
         if (enabled) App.prefs.accessibilityEverOn = true
 
-        val overlayOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-                Settings.canDrawOverlays(this)
-        b.tvOverlayStatus.text = if (overlayOk) "✅ 已授权" else "❌ 未授权"
+        val overlayOk = Settings.canDrawOverlays(this)
+        b.tvOverlayStatus.setText(if (overlayOk) R.string.ui_granted else R.string.ui_denied)
         b.tvOverlayStatus.setTextColor(if (overlayOk) ok else bad)
 
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
-        b.tvBatteryStatus.text =
-            if (ignoring) "✅ 已忽略电池优化" else "⚠️ 未设置（服务可能被系统杀掉）"
+        b.tvBatteryStatus.setText(if (ignoring) R.string.power_ready else R.string.power_optional)
         b.tvBatteryStatus.setTextColor(if (ignoring) ok else warn)
 
         // v1.29.0：自动恢复无障碍是否已经 adb 授权

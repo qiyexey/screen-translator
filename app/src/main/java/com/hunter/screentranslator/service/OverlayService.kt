@@ -1,8 +1,11 @@
 package com.hunter.screentranslator.service
 
+import com.hunter.screentranslator.util.ReadingMode
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -14,6 +17,12 @@ import android.view.View
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.hunter.screentranslator.App
+import com.hunter.screentranslator.overlay.BallMenu
+import com.hunter.screentranslator.ui.CameraTranslateActivity
+import com.hunter.screentranslator.ui.ImageTranslateActivity
+import com.hunter.screentranslator.ui.LiveTranslateActivity
+import com.hunter.screentranslator.ui.TranslateInputActivity
+import com.hunter.screentranslator.ui.VoiceTranslateActivity
 import com.hunter.screentranslator.overlay.OverlayBallView
 import com.hunter.screentranslator.overlay.OverlayView
 import com.hunter.screentranslator.overlay.RegionCoverView
@@ -61,6 +70,7 @@ class OverlayService : Service() {
             ballView = OverlayBallView(
                 this,
                 onDrop = { x, y ->
+                    ScreenReaderService.instance?.stopImmersive()
                     Log.d(TAG, "悬浮球落在 ($x, $y)")
                     // 确保面板可见再翻译（带自动隐藏计时）
                     overlayView?.showWithAutoHide()
@@ -73,41 +83,87 @@ class OverlayService : Service() {
                 },
                 onBallClick = {
                     // 单击球：切换翻译面板显隐（显示时带 25 秒自动隐藏）
-                    overlayView?.toggleVisible()
+                    if (ScreenReaderService.instance?.stopImmersive() != true) overlayView?.toggleVisible()
                 },
                 onBallDoubleClick = {
                     // 双击球：进入框选翻译模式
                     startRegionSelect()
                 },
                 onBallLongPress = {
-                    // 长按球（v1.6.0）：打开输入翻译界面
-                    runCatching {
-                        startActivity(
-                            android.content.Intent(this, com.hunter.screentranslator.ui.TranslateInputActivity::class.java)
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
+                    val reader = ScreenReaderService.instance
+                    if (reader?.handleChat() != true) {
+                        reader?.stopImmersive()
+                        if (App.prefs.ballQuickMenu) showMenu() else launchTool(TranslateInputActivity::class.java)
                     }
                 },
-                onBallTripleClick = {
-                    // 三击球（v1.8.0）：打开图片翻译（v1.29.2 起只从相册选图）
-                    runCatching {
-                        startActivity(
-                            android.content.Intent(this, com.hunter.screentranslator.ui.ImageTranslateActivity::class.java)
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }.onFailure { Log.e(TAG, "打开图片翻译失败: $it") }
-                }
+                onBallTripleClick = { launchTool(ImageTranslateActivity::class.java) }
             ).also {
                 it.attachToWindow(windowManager)
                 // v1.21.0：悬浮球是给“其他 App”用的，不该压在自己的主页/设置页上。
                 // Application 的 ActivityLifecycleCallbacks 会维护 ownAppForeground；
                 // 服务晚于 Activity 启动时也要在这里读取一次，否则刚创建的球会闪出来。
-                if (ownAppForeground) it.visibility = View.GONE
+                if (ownAppForeground || LiveTranslateService.ocrRunning()) it.visibility = View.GONE
+                else it.post { ScreenReaderService.instance?.checkAutomaticScene() }
             }
         }.onFailure { Log.e(TAG, "悬浮球添加失败: $it") }
     }
 
+    private var menu: BallMenu? = null
+
+    private fun launchTool(activity: Class<out android.app.Activity>) {
+        ScreenReaderService.instance?.stopImmersive()
+        runCatching { startActivity(Intent(this, activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { Log.e(TAG, "打开翻译工具失败", it) }
+    }
+
+    private fun showMenu() {
+        if (menu != null || ownAppForeground) return
+        runCatching {
+            val view = BallMenu(this, ::dismissMenu) { action ->
+                when (action) {
+                    BallMenu.Action.DRAFT -> {
+                        overlayView?.visibility = View.GONE
+                        ScreenReaderService.instance?.editDraft() ?: android.widget.Toast.makeText(this,
+                            com.hunter.screentranslator.R.string.immersive_unavailable, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    BallMenu.Action.IMMERSIVE -> {
+                        overlayView?.visibility = View.GONE
+                        closeCover()
+                        val reader = ScreenReaderService.instance
+                        if (reader != null && ReadingMode.effective != ReadingMode.OCR) {
+                            reader.startImmersive()
+                        } else {
+                            val home = com.hunter.screentranslator.ui.MainActivity::class.java
+                            runCatching {
+                                startActivity(Intent(this, home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    .putExtra("reading_picker", true))
+                            }.onFailure { Log.w(TAG, "无法打开沉浸模式选择", it) }
+                        }
+                    }
+                    BallMenu.Action.REGION -> startRegionSelect()
+                    BallMenu.Action.INPUT -> launchTool(TranslateInputActivity::class.java)
+                    BallMenu.Action.LIVE -> launchTool(LiveTranslateActivity::class.java)
+                    BallMenu.Action.IMAGE -> launchTool(ImageTranslateActivity::class.java)
+                    BallMenu.Action.CAMERA -> launchTool(CameraTranslateActivity::class.java)
+                    BallMenu.Action.VOICE -> launchTool(VoiceTranslateActivity::class.java)
+                }
+            }
+            windowManager.addView(view, view.params)
+            menu = view
+        }.onFailure {
+            Log.w(TAG, "快捷菜单不可用", it)
+            launchTool(TranslateInputActivity::class.java)
+        }
+    }
+
+    private fun dismissMenu() {
+        menu?.let { runCatching { windowManager.removeView(it) } }
+        menu = null
+    }
+
     private fun removeBall() {
+        ScreenReaderService.instance?.stopImmersive()
+        dismissMenu()
         ballView?.detachFromWindow(windowManager)
         ballView = null
     }
@@ -116,7 +172,9 @@ class OverlayService : Service() {
 
     /** 双击悬浮球进入：全屏遮罩，拖出矩形翻译，单击取消 */
     private fun startRegionSelect() {
+        ScreenReaderService.instance?.stopImmersive()
         if (regionSelectView != null) return
+        ScreenReaderService.instance?.cancelRegion()
         closeCover()  // 上一次的覆盖层还在就先收掉，免得盖住新要框的内容
         runCatching {
             // 先收起面板，避免面板挡住要框选的内容
@@ -159,7 +217,7 @@ class OverlayService : Service() {
     private fun openCover(): RegionCoverView? {
         closeCover()
         return runCatching {
-            RegionCoverView(this, onDismiss = { closeCover() })
+            RegionCoverView(this, onDismiss = { ScreenReaderService.instance?.cancelRegion(); closeCover() })
                 .also { it.attachToWindow(windowManager) }
         }.onFailure {
             Log.e(TAG, "覆盖层添加失败: $it")
@@ -190,6 +248,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         // v1.8.0：服务销毁时停掉朗读，避免译文读一半服务没了
         runCatching { Speaker.stop() }
+        ScreenReaderService.instance?.cancelRegion()
         endRegionSelect()
         closeCover()
         removeBall()
@@ -204,13 +263,11 @@ class OverlayService : Service() {
 
     private fun startForegroundCompat() {
         val channelId = "overlay_service"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId, "翻译悬浮窗", NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "保持翻译悬浮窗运行" }
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-                .createNotificationChannel(channel)
-        }
+        val channel = NotificationChannel(
+            channelId, "翻译悬浮窗", NotificationManager.IMPORTANCE_LOW
+        ).apply { description = "保持翻译悬浮窗运行" }
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+            .createNotificationChannel(channel)
         val notif: Notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("屏幕翻译运行中")
             .setContentText("悬浮窗翻译已开启")
@@ -247,19 +304,43 @@ class OverlayService : Service() {
          * 在中间闪一下球，进入系统权限页又能正常恢复。
          */
         @Volatile
-        private var ownAppForeground = false
+        internal var ownAppForeground = false
+            private set
+
+        private var immersiveActive = false
+
+        fun ballVisible() = instance?.ballView?.isShown == true
+
+        fun markImmersive(active: Boolean) {
+            immersiveActive = active
+            instance?.ballView?.markImmersive(active)
+        }
+
+        fun ballBounds(out: Rect, origin: IntArray): Boolean {
+            val ball = instance?.ballView ?: return false
+            if (!ball.isShown) return false
+            ball.getLocationOnScreen(origin)
+            out.set(origin[0], origin[1], origin[0] + ball.width, origin[1] + ball.height)
+            return true
+        }
 
         fun setOwnAppForeground(foreground: Boolean) {
+            if (foreground) ScreenReaderService.instance?.leftApplication()
             ownAppForeground = foreground
+            LiveTranslateService.ownForeground(foreground)
             val svc = instance ?: return
             svc.ballView?.post {
-                svc.ballView?.visibility = if (foreground || !App.prefs.floatingBall) {
+                svc.ballView?.visibility = if (foreground || LiveTranslateService.ocrRunning() || !App.prefs.floatingBall) {
                     View.GONE
                 } else {
                     View.VISIBLE
                 }
+                if (!foreground) ScreenReaderService.instance?.checkAutomaticScene()
                 // 自己 App 在前台时翻译结果面板同样不应盖住表单。
-                if (foreground) svc.overlayView?.visibility = View.GONE
+                if (foreground) {
+                    svc.dismissMenu()
+                    svc.overlayView?.visibility = View.GONE
+                }
             }
         }
 
@@ -271,98 +352,62 @@ class OverlayService : Service() {
                 return
             }
             svc.overlayView?.post {
-                svc.overlayView?.updateContent(source, translated)
+                if (!immersiveActive) svc.overlayView?.updateContent(source, translated)
             } ?: Log.w(TAG, "翻译面板不存在")
         }
 
-        /**
-         * v1.29.2 框选截屏：截屏前把自家悬浮球和面板藏起来，免得截进画面盖住原文；
-         * 截完传 false 恢复（球按原规则显示；[showPanel] 时面板带自动隐藏地重新出现，
-         * 覆盖原文模式传 false —— 译文盖在原文上，不需要面板）。
-         */
-        fun setCaptureHidden(hidden: Boolean, showPanel: Boolean = true) {
-            val svc = instance ?: return
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                if (hidden) {
-                    svc.ballView?.visibility = View.GONE
-                    svc.overlayView?.visibility = View.GONE
-                } else {
-                    svc.ballView?.visibility =
-                        if (ownAppForeground || !App.prefs.floatingBall) View.GONE else View.VISIBLE
-                    if (showPanel) svc.overlayView?.showWithAutoHide()
-                }
-            }
+        // 等待主线程提交，取消的任务不会把排队中的结果写到下一次框选。
+        suspend fun updateAwait(source: String, translated: String) = withContext(Dispatchers.Main.immediate) {
+            if (!immersiveActive) instance?.overlayView?.updateContent(source, translated)
         }
 
-        /**
-         * v1.29.2 框选·覆盖原文：打开覆盖层并画出待翻译的行；之后用 [coverChip] 逐行盖译文。
-         * 服务没在跑（或窗口加不上）时返回 false，调用方改走面板。
-         */
-        fun coverBegin(lines: List<RegionCoverView.Line>): Boolean {
-            val svc = instance ?: return false
-            val latch = java.util.concurrent.CountDownLatch(1)
-            var ok = false
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                ok = svc.openCover()?.also {
-                    it.setLines(lines)
-                    it.setStatus("翻译中…")
-                } != null
-                latch.countDown()
-            }
-            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-            return ok
+        suspend fun showDictAwait(entry: com.hunter.screentranslator.api.DictEntry) = withContext(Dispatchers.Main.immediate) {
+            if (!immersiveActive) instance?.overlayView?.showDictEntry(entry)
         }
 
-        fun coverChip(index: Int, translated: String) {
+        /** 仅在主线程调用。截图完成后由结果或错误消息自行显示面板。 */
+        fun hideForCapture(hidden: Boolean) {
             val svc = instance ?: return
-            android.os.Handler(android.os.Looper.getMainLooper()).post { svc.coverView?.showChip(index, translated) }
+            svc.ballView?.visibility =
+                if (hidden || ownAppForeground || LiveTranslateService.ocrRunning() || !App.prefs.floatingBall) View.GONE else View.VISIBLE
+            if (hidden) svc.overlayView?.visibility = View.GONE
         }
 
-        /** 覆盖层顶部状态条（翻译完成 / 部分失败），几秒后自动收起 */
-        fun coverStatus(text: String, autoHideMs: Long = 0) {
-            val svc = instance ?: return
-            android.os.Handler(android.os.Looper.getMainLooper()).post { svc.coverView?.setStatus(text, autoHideMs) }
+        suspend fun coverBegin(lines: List<RegionCoverView.Line>): Boolean = withContext(Dispatchers.Main.immediate) {
+            instance?.openCover()?.also {
+                it.setLines(lines)
+                it.setStatus("翻译中…")
+            } != null
         }
 
-        fun coverClose() {
-            val svc = instance ?: return
-            android.os.Handler(android.os.Looper.getMainLooper()).post { svc.closeCover() }
+        suspend fun coverChip(index: Int, translated: String) = withContext(Dispatchers.Main.immediate) {
+            instance?.coverView?.showChip(index, translated)
         }
 
-        /** 显示词典词条（v1.29.0 单词查词模式） */
-        fun showDict(entry: com.hunter.screentranslator.api.DictEntry) {
-            val svc = instance ?: return
-            svc.overlayView?.post { svc.overlayView?.showDictEntry(entry) }
+        suspend fun coverStatus(text: String, autoHideMs: Long) = withContext(Dispatchers.Main.immediate) {
+            instance?.coverView?.setStatus(text, autoHideMs)
+        }
+
+        suspend fun coverClose() = withContext(Dispatchers.Main.immediate) {
+            instance?.closeCover()
         }
 
         fun start(ctx: android.content.Context) {
             val intent = Intent(ctx, OverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ctx.startForegroundService(intent)
-            } else {
-                ctx.startService(intent)
-            }
+            ctx.startForegroundService(intent)
         }
 
         /** 切换悬浮球显示状态（配置保存时调用） */
         fun setBallEnabled(ctx: android.content.Context, enabled: Boolean) {
             val action = if (enabled) ACTION_BALL_SHOW else ACTION_BALL_HIDE
             val intent = Intent(ctx, OverlayService::class.java).setAction(action)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ctx.startForegroundService(intent)
-            } else {
-                ctx.startService(intent)
-            }
+            ctx.startForegroundService(intent)
         }
 
         /** 悬浮球样式 / 面板透明度变化后刷新（v1.5.0，v1.5.1 扩展到面板） */
         fun refreshBallStyle(ctx: android.content.Context) {
             val intent = Intent(ctx, OverlayService::class.java).setAction(ACTION_BALL_STYLE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ctx.startForegroundService(intent)
-            } else {
-                ctx.startService(intent)
-            }
+            ctx.startForegroundService(intent)
         }
 
         fun stop(ctx: android.content.Context) {

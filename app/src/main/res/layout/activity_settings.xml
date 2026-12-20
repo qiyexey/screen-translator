@@ -11,7 +11,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
@@ -38,7 +37,7 @@
 
             <!-- 翻译体验 -->
             <TextView
-                style="@style/TextAppearance.ScreenTranslator.Label"
+                style="@style/TextAppearance.ScreenTranslator.Subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
@@ -98,7 +97,7 @@
                                 style="@style/TextAppearance.ScreenTranslator.Caption"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
+                                android:layout_marginTop="5dp"
                                 android:maxLines="2"
                                 android:text="@string/settings_t08" />
                         </LinearLayout>
@@ -155,7 +154,7 @@
                                 style="@style/TextAppearance.ScreenTranslator.Caption"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
+                                android:layout_marginTop="5dp"
                                 android:text="@string/settings_t03" />
                         </LinearLayout>
 
@@ -170,7 +169,7 @@
 
             <!-- 声音 -->
             <TextView
-                style="@style/TextAppearance.ScreenTranslator.Label"
+                style="@style/TextAppearance.ScreenTranslator.Subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
@@ -230,7 +229,7 @@
                                 style="@style/TextAppearance.ScreenTranslator.Caption"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
+                                android:layout_marginTop="5dp"
                                 android:text="@string/settings_t05" />
                         </LinearLayout>
 
@@ -286,7 +285,7 @@
                                 style="@style/TextAppearance.ScreenTranslator.Caption"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
+                                android:layout_marginTop="5dp"
                                 android:text="@string/settings_t01" />
                         </LinearLayout>
 
@@ -301,7 +300,7 @@
 
             <!-- 外观与系统 -->
             <TextView
-                style="@style/TextAppearance.ScreenTranslator.Label"
+                style="@style/TextAppearance.ScreenTranslator.Subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
@@ -323,7 +322,7 @@
                     android:orientation="vertical">
 
                     <LinearLayout
-                        android:id="@+id/rowBall"
+                        android:id="@+id/rowPalette"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:background="?attr/selectableItemBackground"
@@ -353,6 +352,62 @@
                                 style="@style/TextAppearance.ScreenTranslator.Subtitle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:text="@string/theme_title"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPaletteSummary"
+                                style="@style/TextAppearance.ScreenTranslator.Caption"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="5dp"
+                                android:text="@string/theme_jade" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_right" />
+                    </LinearLayout>
+
+                    <com.google.android.material.divider.MaterialDivider
+                        style="@style/Widget.ScreenTranslator.Divider"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        app:dividerInsetStart="72dp" />
+
+                    <LinearLayout
+                        android:id="@+id/rowBall"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="76dp"
+                        android:orientation="horizontal"
+                        android:padding="14dp">
+
+                        <ImageView
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_icon_container"
+                            android:contentDescription="@null"
+                            android:padding="10dp"
+                            android:src="@drawable/ic_translate" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="14dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                style="@style/TextAppearance.ScreenTranslator.Subtitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
                                 android:text="@string/common_t04"
                                 android:textStyle="bold" />
 
@@ -361,7 +416,7 @@
                                 style="@style/TextAppearance.ScreenTranslator.Caption"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
+                                android:layout_marginTop="5dp"
                                 android:text="@string/settings_t09" />
                         </LinearLayout>
 
@@ -417,7 +472,7 @@
                                 style="@style/TextAppearance.ScreenTranslator.Caption"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
+                                android:layout_marginTop="5dp"
                                 android:text="@string/settings_t04" />
                         </LinearLayout>
 
@@ -432,7 +487,7 @@
 
             <!-- 其他：只留一个弱化入口，不再与核心设置争抢视觉注意力 -->
             <TextView
-                style="@style/TextAppearance.ScreenTranslator.Label"
+                style="@style/TextAppearance.ScreenTranslator.Subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
@@ -488,7 +543,7 @@
                             style="@style/TextAppearance.ScreenTranslator.Caption"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="3dp"
+                            android:layout_marginTop="5dp"
                             android:text="@string/settings_t02" />
                     </LinearLayout>
 

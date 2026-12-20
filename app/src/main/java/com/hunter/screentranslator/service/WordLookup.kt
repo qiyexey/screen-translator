@@ -25,14 +25,14 @@ object WordLookup {
         if (!DictEntry.isSingleWord(word)) return false
         val dict = TranslatorFactory.dictionary() ?: return false
 
-        OverlayService.update(word, "正在翻译…")
+        OverlayService.updateAwait(word, "正在翻译…")
         val result = dict.lookup(word, App.prefs.targetLang, App.prefs.sourceLang)
         val entry = result.getOrElse { e ->
             if (e is CancellationException) throw e
-            Log.i(TAG, "$mode 查词没结果，改走翻译：${e.message}")
+            Log.i(TAG, "$mode 查词没结果，改走翻译：${e.javaClass.simpleName}")
             return false
         }
-        OverlayService.showDict(entry)
+        OverlayService.showDictAwait(entry)
         runCatching {
             HistoryStore.add(
                 source = word,
@@ -42,7 +42,7 @@ object WordLookup {
                 engine = App.prefs.engine
             )
         }
-        Log.i(TAG, "$mode 查词完成：$word（${entry.senses.size} 个词性）")
+        Log.i(TAG, "$mode 查词完成（${entry.senses.size} 个词性）")
         return true
     }
 }

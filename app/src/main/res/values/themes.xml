@@ -41,6 +41,7 @@
         <!-- ==================== 表面与文字 ==================== -->
         <!-- M3 用色调表达层级，因此 surface 家族必须齐全，否则容器色会退化成 surface -->
         <item name="android:colorBackground">@color/md_surface</item>
+        <item name="android:windowBackground">@color/md_surface</item>
         <item name="colorOnBackground">@color/md_on_surface</item>
         <item name="colorSurface">@color/md_surface</item>
         <item name="colorOnSurface">@color/md_on_surface</item>
@@ -134,25 +135,26 @@
         <item name="android:elevation">0dp</item>
     </style>
 
-    <!-- 卡片：M3 规范圆角 12dp，层级用色调而非重阴影 -->
+    <!-- 卡片：共用轮廓和圆角，层级用色调而非重阴影 -->
     <style name="Widget.ScreenTranslator.Card" parent="Widget.Material3.CardView.Filled">
         <item name="cardCornerRadius">@dimen/md_card_radius</item>
         <item name="cardElevation">0dp</item>
         <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
-        <item name="strokeWidth">0dp</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
     </style>
 
     <!-- 主按钮：M3 Filled（胶囊形） -->
     <style name="Widget.ScreenTranslator.Button.Filled" parent="Widget.Material3.Button">
         <item name="android:minHeight">@dimen/md_button_height</item>
-        <item name="cornerRadius">22dp</item>
+        <item name="cornerRadius">18dp</item>
     </style>
 
     <!-- 次按钮：M3 Outlined -->
     <style name="Widget.ScreenTranslator.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
         <item name="android:minHeight">@dimen/md_button_height</item>
-        <item name="cornerRadius">22dp</item>
-        <item name="strokeColor">?attr/colorOutline</item>
+        <item name="cornerRadius">18dp</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
     </style>
 
     <!-- 文字按钮 -->
@@ -355,20 +357,6 @@
         <item name="android:textStyle">bold</item>
     </style>
 
-    <!-- 区块大标题（20sp bold） -->
-    <style name="TextAppearance.ScreenTranslator.Headline" parent="TextAppearance.Material3.HeadlineSmall">
-        <item name="android:textSize">20sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:textColor">?attr/colorOnSurface</item>
-    </style>
-
-    <!-- 条目/卡片标题（18sp bold） -->
-    <style name="TextAppearance.ScreenTranslator.Title" parent="TextAppearance.Material3.TitleMedium">
-        <item name="android:textSize">18sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:textColor">?attr/colorOnSurface</item>
-    </style>
-
     <!-- 次级标题（15sp） -->
     <style name="TextAppearance.ScreenTranslator.Subtitle" parent="TextAppearance.Material3.TitleSmall">
         <item name="android:textSize">15sp</item>
@@ -395,18 +383,8 @@
 
     <!-- 标签（11sp） -->
     <style name="TextAppearance.ScreenTranslator.Label" parent="TextAppearance.Material3.LabelMedium">
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">12sp</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
-
-    <!-- 微标签（10sp） -->
-    <style name="TextAppearance.ScreenTranslator.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
-        <item name="android:textSize">10sp</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
-    </style>
-
-    <!-- 兼容：v1.9.0 起就存在的旧样式名，布局里可能有引用，保留并指向新样式 -->
-    <style name="TextAppearance.ScreenTranslator.SectionTitle" parent="TextAppearance.ScreenTranslator.Headline" />
-    <style name="TextAppearance.ScreenTranslator.LabelLarge" parent="TextAppearance.ScreenTranslator.Body" />
 
 </resources>

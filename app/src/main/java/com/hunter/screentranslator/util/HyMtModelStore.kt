@@ -18,7 +18,7 @@ import java.io.InputStream
 import java.security.MessageDigest
 
 /**
- * 本地大模型（腾讯 Hy-MT2-1.8B）的模型文件管理：目录、量化档表、下载、导入、校验、删除。
+ * 本地大模型（腾讯 Hy-MT3 / Hy-MT2 1.8B）的模型文件管理：目录、量化档表、下载、导入、校验、删除。
  *
  * 为什么模型**不打进 APK**：1.13GB 的 Q4_K_M 会把安装包从 36MB 撑到 1.2GB，
  * 三个量化档全带上就是 4.5GB。所以走"首次使用时按需下载 / 自行导入"。
@@ -43,43 +43,59 @@ enum class HyMtQuant(
     /** HuggingFace 记录的 sha256，用于逐字节校验 */
     val sha256: String,
 ) {
+    MT3_Q4(
+        id = "mt3_q4_k_m",
+        displayName = "Hy-MT3 · Q4_K_M · 1.35 GB · 推荐",
+        fileName = "Hy-MT3-1.8B-Q4_K_M.gguf",
+        sizeBytes = 1_348_432_160L,
+        sha256 = "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+    ),
+    MT3_Q8(
+        id = "mt3_q8_0",
+        displayName = "Hy-MT3 · Q8_0 · 1.91 GB",
+        fileName = "Hy-MT3-1.8B-Q8_0.gguf",
+        sizeBytes = 1_908_528_448L,
+        sha256 = "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+    ),
     Q4_K_M(
         id = "q4_k_m",
-        displayName = "Q4_K_M · 1.13GB · 推荐",
+        displayName = "Hy-MT2 · Q4_K_M · 1.13 GB",
         fileName = "Hy-MT2-1.8B-Q4_K_M.gguf",
         sizeBytes = 1_133_080_448L,
         sha256 = "dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699",
     ),
     Q6_K(
         id = "q6_k",
-        displayName = "Q6_K · 1.47GB · 质量更好",
+        displayName = "Hy-MT2 · Q6_K · 1.47 GB",
         fileName = "Hy-MT2-1.8B-Q6_K.gguf",
         sizeBytes = 1_474_785_120L,
         sha256 = "d98fe604dec1f28f58f80d7d560f7177e584d3b8e5835862687660e5ff97cb40",
     ),
     Q8_0(
         id = "q8_0",
-        displayName = "Q8_0 · 1.91GB · 质量最好、最慢",
+        displayName = "Hy-MT2 · Q8_0 · 1.91 GB",
         fileName = "Hy-MT2-1.8B-Q8_0.gguf",
         sizeBytes = 1_908_528_192L,
         sha256 = "5c3fe0b1408a5ceb0143184ef247b11b579c525f4b02b060e6c851bb76fef1a4",
     );
 
+    val repository: String get() = fileName.substringBefore("-Q") + "-GGUF"
+
     companion object {
-        fun fromId(id: String): HyMtQuant = entries.firstOrNull { it.id == id } ?: Q4_K_M
+        fun fromId(id: String): HyMtQuant = entries.firstOrNull { it.id == id } ?: MT3_Q4
     }
 }
 
 /** 下载源。默认 ModelScope：本机实测快 12 倍。 */
 enum class HyMtSource(val id: String, val displayName: String) {
-    MODELSCOPE("modelscope", "ModelScope（本机实测 4.0MB/s）"),
-    HUGGINGFACE("huggingface", "HuggingFace（本机实测 0.34MB/s）");
+    MODELSCOPE("modelscope", "ModelScope（默认）"),
+    HUGGINGFACE("huggingface", "Hugging Face");
 
     fun urlFor(quant: HyMtQuant): String = when (this) {
         MODELSCOPE ->
-            "https://modelscope.cn/models/Tencent-Hunyuan/Hy-MT2-1.8B-GGUF/resolve/master/${quant.fileName}"
+            "https://modelscope.cn/models/Tencent-Hunyuan/${quant.repository}/resolve/master/${quant.fileName}"
         HUGGINGFACE ->
-            "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/${quant.fileName}"
+            "https://huggingface.co/tencent/${quant.repository}/resolve/main/${quant.fileName}"
     }
 
     companion object {

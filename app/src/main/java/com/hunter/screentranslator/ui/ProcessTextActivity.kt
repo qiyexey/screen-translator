@@ -8,9 +8,7 @@ import com.hunter.screentranslator.App
 import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.service.OverlayService
 import com.hunter.screentranslator.service.WordLookup
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * 系统文字选择菜单入口。

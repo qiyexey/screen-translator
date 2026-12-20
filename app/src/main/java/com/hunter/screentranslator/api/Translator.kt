@@ -68,10 +68,7 @@ const val SOURCE_AUTO = "auto"
  *
  * [visionCapable] 表示该引擎**具备图片输入通道**（v1.8.0 图片翻译）。
  *
- * 注：此标记基于 2026-09-10 对 DeepSeek 官方端点（api.deepseek.com）的**实测**：
- * 连 deepseek-v4-flash-vision-exp / deepseek-v4-flash / deepseek-chat 三个模型名
- * 都能正确读图（用"数条纹"这类无法靠猜的图验证通过），且回显 model 均为
- * "deepseek-flash"，说明服务端统一路由、模型名不决定视觉能力。
+ * 具体模型的图片能力由 EngineModels.acceptsImage 再判断。
  *
  * ⚠️ 但**自定义 baseUrl（中转/代理商）的能力无法由本 App 验证** —— 取决于中转方实现。
  * 因此图片翻译失败时，错误提示应引导用户换引擎或换模型，而不是断言"不支持"。
@@ -91,7 +88,7 @@ enum class TranslationEngine(
      * "本机 OCR 认字 → 本地翻译"那条既有链路（LiveTranslateService、
      * ImageTranslateActivity 均已按 visionCapable 分支）。
      */
-    HYMT_LOCAL("hymt-local", "腾讯 Hy-MT2 1.8B（本地·离线）"),
+    HYMT_LOCAL("hymt-local", "腾讯 Hy-MT3 / MT2（本地离线）"),
     DEEPSEEK("deepseek", "DeepSeek（AI）", visionCapable = true),
     OPENAI("openai", "OpenAI GPT（AI）", visionCapable = true),
     CLAUDE("claude", "Claude（AI）", visionCapable = true),

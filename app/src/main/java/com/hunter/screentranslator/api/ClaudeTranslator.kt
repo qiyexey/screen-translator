@@ -15,12 +15,13 @@ import org.json.JSONObject
  * 接口：POST https://api.anthropic.com/v1/messages
  * 鉴权：x-api-key + anthropic-version: 2023-06-01
  *
- * 设置项：claudeApiKey、claudeModel（默认 claude-3-5-haiku，便宜快速）
+ * 设置项：claudeApiKey、claudeModel（默认 Claude Haiku 5.5）
  */
 class ClaudeTranslator(
     private val client: OkHttpClient = HttpClients.llm,
     /** v1.29.0 自定义术语表：用到的那几条写进提示词 */
-    private val glossary: List<Glossary.Entry> = emptyList()
+    private val glossary: List<Glossary.Entry> = emptyList(),
+    private val tone: String = ""
 ) : Translator, DictionaryLookup {
 
     /**
@@ -45,15 +46,14 @@ class ClaudeTranslator(
             val apiKey = prefs.claudeApiKey.trim()
             require(apiKey.isNotBlank()) { "未配置 Claude API Key" }
 
-            val model = prefs.claudeModel.trim().ifBlank { "claude-3-5-haiku-20241022" }
+            val model = prefs.claudeModel.trim().ifBlank { EngineModels.CLAUDE }
             val targetName = LANG_DISPLAY[targetLang] ?: targetLang
             // v1.20.0：图片通道的源语言说明，拼在基础提示词之外（同 hint 的处理方式）
             val srcNote = srcNoteOf(sourceLang)
             val b64 = android.util.Base64.encodeToString(imageBytes, android.util.Base64.NO_WRAP)
 
             val body = JSONObject().apply {
-                put("model", model)
-                put("max_tokens", 4096)
+                EngineModels.claudeOptions(this, model, 4096)
                 put(
                     "system",
                     "你是屏幕翻译引擎。读出用户给的截图里所有可见文字并翻译成【$targetName】。" +
@@ -126,7 +126,7 @@ class ClaudeTranslator(
                 val apiKey = prefs.claudeApiKey.trim()
                 require(apiKey.isNotBlank()) { "未配置 Claude API Key" }
 
-                val model = prefs.claudeModel.trim().ifBlank { "claude-3-5-haiku-20241022" }
+                val model = prefs.claudeModel.trim().ifBlank { EngineModels.CLAUDE }
                 val targetName = LANG_DISPLAY[targetLang] ?: targetLang
 
                 // v1.20.0：源语言从写死的「自动识别源语言」改成按选项生成
@@ -137,10 +137,9 @@ class ClaudeTranslator(
                 }
 
                 val body = JSONObject().apply {
-                    put("model", model)
-                    put("max_tokens", 4096)
+                    EngineModels.claudeOptions(this, model, 4096)
                     put("system", "你是实时屏幕翻译引擎。把用户给你的文字翻译成【$targetName】（$srcHint）。只输出译文本身，保留换行结构，不要任何解释。" +
-                        Glossary.promptSection(text, glossary))
+                        tone + Glossary.promptSection(text, glossary))
                     put("messages", JSONArray().apply {
                         put(JSONObject().apply {
                             put("role", "user")
@@ -174,7 +173,7 @@ class ClaudeTranslator(
                             sb.append(item.getString("text"))
                         }
                     }
-                    sb.toString().trim()
+                    sb.toString().trim().ifBlank { throw RuntimeException("模型没有返回译文") }
                 }
             }
         }
@@ -186,12 +185,11 @@ class ClaudeTranslator(
                 val prefs = com.hunter.screentranslator.App.prefs
                 val apiKey = prefs.claudeApiKey.trim()
                 require(apiKey.isNotBlank()) { "未配置 Claude API Key" }
-                val model = prefs.claudeModel.trim().ifBlank { "claude-3-5-haiku-20241022" }
+                val model = prefs.claudeModel.trim().ifBlank { EngineModels.CLAUDE }
                 val targetName = LANG_DISPLAY[targetLang] ?: targetLang
                 val srcNote = if (sourceLang == SOURCE_AUTO) "" else "\n这个词是 ${LANG_DISPLAY[sourceLang] ?: sourceLang}。"
                 val body = JSONObject().apply {
-                    put("model", model)
-                    put("max_tokens", 1024)
+                    EngineModels.claudeOptions(this, model, 1024)
                     put("system", DictEntry.prompt(targetName) + srcNote)
                     put("messages", JSONArray().apply {
                         put(JSONObject().apply {

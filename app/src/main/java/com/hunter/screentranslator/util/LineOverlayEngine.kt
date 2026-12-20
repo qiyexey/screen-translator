@@ -623,6 +623,7 @@ abstract class PeekLineLayer(ctx: Context) : View(ctx) {
                 val moved = hypot(event.x - downX, event.y - downY)
                 // 轻点才算点选；刚刚是在看原文（长按过）就不当作点选
                 if (!wasPeeking && moved < tol && SystemClock.uptimeMillis() - downAt < 900) {
+                    performClick()
                     onTap(downX, downY)
                 }
                 return true

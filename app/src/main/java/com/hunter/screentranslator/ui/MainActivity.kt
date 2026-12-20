@@ -1,6 +1,13 @@
 package com.hunter.screentranslator.ui
 
+import com.hunter.screentranslator.util.ReadingMode
 import android.Manifest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.hunter.screentranslator.service.LiveTranslateService
+import com.hunter.screentranslator.service.LiveTranslateService.Phase
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -95,6 +102,7 @@ class MainActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingSmart = savedInstanceState?.getBoolean("smart_capture") == true
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
         EdgeToEdge.install(this)
@@ -112,13 +120,32 @@ class MainActivity : BaseActivity() {
         b.btnCameraTranslate.setOnClickListener {
             startActivity(Intent(this, CameraTranslateActivity::class.java))
         }
+        b.btnPalette.setOnClickListener { showPalettePicker() }
         b.btnHistory.setOnClickListener {
             startActivity(Intent(this, HistoryActivity::class.java))
         }
         // v1.15.0：实时屏幕翻译。与「图片翻译」的区别是"常驻闭环"而不是"抓一帧"——
         // 适合模拟器/游戏这类画面一直在变、但文字反复出现的场景。
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                LiveTranslateService.state.collect { state ->
+                    refreshHero()
+                    b.tvLiveState.text = if (LiveTranslateService.ocrRunning()) getString(R.string.mode_ocr) else when (state.phase) {
+                        Phase.STOPPED -> getString(R.string.ui_idle)
+                        Phase.STARTING -> "正在启动"
+                        Phase.RUNNING -> "翻译中 · ${state.requests} 次请求"
+                        Phase.PAUSED -> "已暂停"
+                        Phase.PICKING -> "正在框选"
+                        Phase.RETRYING -> "等待重试"
+                        Phase.STOPPING -> "正在停止"
+                    }
+                    b.btnLiveTranslate.contentDescription = getString(if (state.phase == Phase.STOPPED) R.string.main_live_action else R.string.ui_manage)
+                }
+            }
+        }
         b.btnLiveTranslate.setOnClickListener {
-            startActivity(Intent(this, LiveTranslateActivity::class.java))
+            if (LiveTranslateService.ocrRunning()) showImmersiveGuide()
+            else startActivity(Intent(this, LiveTranslateActivity::class.java))
         }
 
         // v1.21.0：引擎是翻译行为的核心上下文，不应只能从“设置索引 → 引擎”
@@ -175,9 +202,16 @@ class MainActivity : BaseActivity() {
         b.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        b.btnCenter.setOnClickListener { startActivity(Intent(this, CenterActivity::class.java)) }
+        b.btnCaptions.setOnClickListener {
+            startActivity(Intent(this, CenterActivity::class.java).putExtra("tab", 1))
+        }
+        b.btnImmersive.setOnClickListener { showImmersiveGuide() }
         b.btnPermission.setOnClickListener {
             startActivity(Intent(this, PermissionActivity::class.java))
         }
+
+        openPickerIfRequested(intent)
 
         // v1.13.0：首次启动自动进引导。
         // 只出现一次 —— 跳过与走完都会置位 onboardingDone；想再看走
@@ -195,9 +229,162 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    private fun immersiveReady() = App.prefs.floatingBall && App.prefs.ballQuickMenu &&
+        App.prefs.overlayEnabled && isAccessibilityEnabled() && Settings.canDrawOverlays(this)
+
+    private var pendingSmart = false
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("smart_capture", pendingSmart)
+        super.onSaveInstanceState(outState)
+    }
+
+    private val capturePermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        val smart = pendingSmart
+        pendingSmart = false
+        if (result.resultCode != RESULT_OK || data == null) {
+            toast(getString(R.string.live_translate_t22))
+        } else if (Settings.canDrawOverlays(this) && LiveTranslateService.state.value.phase == Phase.STOPPED) {
+            runCatching {
+                LiveTranslateService.startCapture(this, result.resultCode, data, ocr = true)
+                ReadingMode.selected = if (smart) ReadingMode.SMART else ReadingMode.OCR
+                refreshHero()
+                updateStatus()
+                toast(getString(R.string.mode_ocr_wait))
+            }.onFailure { toast(getString(R.string.mode_ocr_error)) }
+        } else toast(getString(R.string.mode_ocr_error))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openPickerIfRequested(intent)
+    }
+
+    private fun openPickerIfRequested(source: Intent) {
+        if (source.getBooleanExtra("reading_picker", false)) {
+            source.removeExtra("reading_picker")
+            if (ReadingMode.selected == ReadingMode.SMART && recommendOcr() && !LiveTranslateService.ocrRunning()) {
+                showOcrGuide(smart = true)
+            } else showImmersiveGuide()
+        }
+    }
+
+    private fun recommendOcr() = ReadingMode.recommendation(isAccessibilityEnabled()) == ReadingMode.OCR
+
+    private fun refreshHero() {
+        b.tvImmersive.setText(when {
+            LiveTranslateService.ocrRunning() -> R.string.mode_ocr_active
+            ReadingMode.selected == ReadingMode.SMART -> when {
+                recommendOcr() -> R.string.smart_ocr_ready
+                immersiveReady() -> R.string.smart_nodes_ready
+                else -> R.string.smart_setup
+            }
+            ReadingMode.selected == ReadingMode.OCR -> R.string.mode_ocr_idle
+            ReadingMode.disconnected && !isAccessibilityEnabled() -> R.string.mode_lost
+            ReadingMode.selected == ReadingMode.COMPAT -> R.string.mode_compat
+            immersiveReady() -> R.string.immersive_ready
+            else -> R.string.immersive_hint
+        })
+        b.heroAction.setText(if (LiveTranslateService.ocrRunning()) R.string.mode_ocr_end else R.string.mode_choose)
+    }
+
+    private fun dialog() = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+
+    private fun showImmersiveGuide() {
+        if (LiveTranslateService.ocrRunning()) {
+            dialog().setTitle(R.string.mode_ocr_notify)
+                .setPositiveButton(R.string.mode_ocr_end) { _, _ -> LiveTranslateService.stop(this) }
+                .setNegativeButton(android.R.string.cancel, null).show()
+            return
+        }
+        val useOcr = recommendOcr()
+        val labels = ReadingMode.entries.map { mode ->
+            getString(when (mode) {
+                ReadingMode.SMART -> if (useOcr) R.string.smart_ocr else R.string.smart_nodes
+                ReadingMode.STANDARD -> R.string.mode_standard
+                ReadingMode.COMPAT -> R.string.mode_compat
+                ReadingMode.OCR -> R.string.mode_ocr
+            })
+        }.toTypedArray()
+        dialog().setTitle(R.string.immersive_title)
+            .setSingleChoiceItems(labels, ReadingMode.selected.ordinal) { picker, index ->
+                picker.dismiss()
+                val mode = ReadingMode.entries[index]
+                when {
+                    mode == ReadingMode.OCR -> showOcrGuide(smart = false)
+                    mode == ReadingMode.SMART && useOcr -> showOcrGuide(smart = true)
+                    else -> showNodeGuide(mode, labels[index])
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showNodeGuide(mode: ReadingMode, label: String) {
+        val help = if (mode == ReadingMode.COMPAT) R.string.mode_compat_help else R.string.mode_standard_help
+        val needsPermission = !isAccessibilityEnabled() || !Settings.canDrawOverlays(this)
+        val action = when {
+            needsPermission -> R.string.immersive_permission
+            immersiveReady() -> R.string.mode_confirm
+            else -> R.string.immersive_setup
+        }
+        val intro = if (mode == ReadingMode.SMART) getString(R.string.smart_intro) + "\n\n" else ""
+        dialog().setTitle(label).setMessage(intro + getString(help) + "\n\n" + getString(R.string.immersive_help))
+            .setPositiveButton(action) { _, _ ->
+                ReadingMode.selected = mode
+                refreshHero()
+                updateStatus()
+                if (needsPermission) b.btnPermission.performClick()
+                else if (!immersiveReady()) {
+                    App.prefs.overlayEnabled = true
+                    App.prefs.floatingBall = true
+                    App.prefs.ballQuickMenu = true
+                    runCatching { com.hunter.screentranslator.service.OverlayService.setBallEnabled(this, true) }
+                        .onSuccess { refreshHero() }
+                        .onFailure { toast(getString(R.string.immersive_unavailable)) }
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showOcrGuide(smart: Boolean) {
+        if (LiveTranslateService.state.value.phase != Phase.STOPPED) {
+            toast(getString(R.string.mode_ocr_conflict))
+            return
+        }
+        val readiness = App.prefs.readiness()
+        if (readiness is com.hunter.screentranslator.api.EngineReadiness.NotReady) {
+            dialog().setMessage(readiness.reason).setPositiveButton(R.string.mode_engine) { _, _ ->
+                b.btnEngineQuick.performClick()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+            return
+        }
+        val allowed = Settings.canDrawOverlays(this)
+        val intro = if (smart) getString(R.string.smart_ocr_reason) + "\n\n" else ""
+        val guide = dialog().setTitle(if (smart) R.string.smart_ocr else R.string.mode_ocr)
+            .setMessage(intro + getString(R.string.mode_ocr_help))
+        if (smart) {
+            guide.setNeutralButton(R.string.smart_reset) { _, _ ->
+                showNodeGuide(ReadingMode.STANDARD, getString(R.string.mode_standard))
+            }
+        }
+        guide
+            .setPositiveButton(if (allowed) R.string.mode_ocr_start else R.string.immersive_permission) { _, _ ->
+                if (!Settings.canDrawOverlays(this)) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
+                } else {
+                    val manager = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                    pendingSmart = smart
+                    capturePermission.launch(manager.createScreenCaptureIntent())
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     override fun onResume() {
         super.onResume()
         updateStatus()
+        refreshHero()
         // 回到前台时若权限齐全，确保悬浮窗服务在跑
         maybeStartOverlay()
 
@@ -220,26 +407,27 @@ class MainActivity : BaseActivity() {
      */
     private fun refreshEngineQuickEntry() {
         val engine = TranslationEngine.fromKey(App.prefs.engine)
-        b.btnEngineQuick.text = getString(
-            R.string.main_engine_value,
-            "${engine.displayName}  ·  ${getString(R.string.main_engine_action)}"
-        )
+        b.tvHomeEngine.text = engine.displayName
     }
 
     /** 只显示两个最关键的权限状态：一眼看出这 App 现在能不能干活 */
     private fun updateStatus() {
         val ok = resColor(R.color.md_success)
-        val bad = themeColor(com.google.android.material.R.attr.colorError)
+        val bad = resColor(R.color.md_warning)
 
         val enabled = isAccessibilityEnabled()
-        b.tvMainAccessStatus.text = if (enabled) "✅ 已开启" else "❌ 未开启"
-        b.tvMainAccessStatus.setTextColor(if (enabled) ok else bad)
+        val optional = ReadingMode.usesOcr(enabled)
+        b.tvMainAccessStatus.setText(when {
+            enabled -> R.string.ui_ready
+            optional -> R.string.smart_ocr_optional
+            else -> R.string.ui_required
+        })
+        b.tvMainAccessStatus.setTextColor(if (enabled || optional) ok else bad)
         // 记住用户开启过无障碍（开机被 ROM 关掉时发提醒）
         if (enabled) App.prefs.accessibilityEverOn = true
 
-        val overlayOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-                Settings.canDrawOverlays(this)
-        b.tvMainOverlayStatus.text = if (overlayOk) "✅ 已授权" else "❌ 未授权"
+        val overlayOk = Settings.canDrawOverlays(this)
+        b.tvMainOverlayStatus.text = getString(if (overlayOk) R.string.ui_granted else R.string.ui_denied)
         b.tvMainOverlayStatus.setTextColor(if (overlayOk) ok else bad)
     }
 

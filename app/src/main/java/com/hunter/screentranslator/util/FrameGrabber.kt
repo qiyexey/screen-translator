@@ -163,6 +163,11 @@ class FrameGrabber(private val ctx: Context) {
         }
     }
 
+    @Synchronized
+    fun discardPending() {
+        reader?.acquireLatestImage()?.close()
+    }
+
     private fun frameSizeFor(sw: Int, sh: Int): Pair<Int, Int> {
         val longSide = max(sw, sh)
         val scale = if (longSide > MAX_LONG_SIDE) MAX_LONG_SIDE.toFloat() / longSide else 1f

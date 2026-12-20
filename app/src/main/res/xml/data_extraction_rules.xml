@@ -12,8 +12,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="screen_translator_secrets.xml" />
+        <exclude domain="sharedpref" path="reading_device.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="screen_translator_secrets.xml" />
+        <exclude domain="sharedpref" path="reading_device.xml" />
     </device-transfer>
 </data-extraction-rules>

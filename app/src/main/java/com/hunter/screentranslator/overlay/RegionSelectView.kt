@@ -29,13 +29,11 @@ class RegionSelectView(
     private val onRegionSelected: (Rect) -> Unit,
     private val onDismiss: () -> Unit
 ) : View(ctx) {
+    constructor(context: Context) : this(context, {}, {})
+
 
     val wmParams: WindowManager.LayoutParams = WindowManager.LayoutParams().apply {
-        type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+        type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         format = PixelFormat.TRANSLUCENT
         flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -80,7 +78,10 @@ class RegionSelectView(
         style = Paint.Style.FILL
         isAntiAlias = true
     }
+    private val tipRect = RectF()
     private val modeRect = RectF()
+    private val mixedRect = RectF()
+    private var downOnMixed = false
     private var downOnMode = false
 
     private val sizeTextPaint = Paint().apply {
@@ -108,19 +109,29 @@ class RegionSelectView(
         val tipW = tipTextPaint.measureText(tip) + dpF(32f)
         val tipH = dpF(36f)
         val tipTop = dpF(48f)
-        val tipRect = RectF((w - tipW) / 2, tipTop, (w + tipW) / 2, tipTop + tipH)
+        tipRect.set((w - tipW) / 2, tipTop, (w + tipW) / 2, tipTop + tipH)
         canvas.drawRoundRect(tipRect, tipH / 2, tipH / 2, tipBgPaint)
         val tipY = tipTop + tipH / 2 - (tipTextPaint.descent() + tipTextPaint.ascent()) / 2
         canvas.drawText(tip, w / 2 - tipTextPaint.measureText(tip) / 2, tipY, tipTextPaint)
 
         // ===== 呈现方式切换（v1.29.2）：点一下在「面板」与「覆盖原文」之间切 =====
-        val mode = if (App.prefs.regionCover) "译文：覆盖原文  ⇄" else "译文：显示在面板  ⇄"
+        val mixedAvailable = android.os.Build.VERSION.SDK_INT >= 30
+        val mixed = if (App.prefs.regionMixedOcr) "混合识别：开" else "混合识别：关"
+        val mixedW = if (mixedAvailable) tipTextPaint.measureText(mixed) + dpF(24f) else 0f
+        val mode = if (App.prefs.regionCover) "覆盖原文 ⇄" else "显示面板 ⇄"
         val modeW = tipTextPaint.measureText(mode) + dpF(32f)
         val modeTop = tipTop + tipH + dpF(10f)
-        modeRect.set((w - modeW) / 2, modeTop, (w + modeW) / 2, modeTop + tipH)
+        val left = (w - modeW - mixedW - if (mixedAvailable) dpF(8f) else 0f) / 2
+        modeRect.set(left, modeTop, left + modeW, modeTop + tipH)
         canvas.drawRoundRect(modeRect, tipH / 2, tipH / 2, if (App.prefs.regionCover) modeOnPaint else tipBgPaint)
         val modeY = modeTop + tipH / 2 - (tipTextPaint.descent() + tipTextPaint.ascent()) / 2
-        canvas.drawText(mode, w / 2 - tipTextPaint.measureText(mode) / 2, modeY, tipTextPaint)
+        canvas.drawText(mode, left + dpF(16f), modeY, tipTextPaint)
+        if (mixedAvailable) {
+            val x = modeRect.right + dpF(8f)
+            mixedRect.set(x, modeTop, x + mixedW, modeTop + tipH)
+            canvas.drawRoundRect(mixedRect, tipH / 2, tipH / 2, if (App.prefs.regionMixedOcr) modeOnPaint else tipBgPaint)
+            canvas.drawText(mixed, x + dpF(12f), modeY, tipTextPaint)
+        }
 
         if (!dragging) return
 
@@ -162,6 +173,7 @@ class RegionSelectView(
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.action) {
             MotionEvent.ACTION_DOWN -> {
+                downOnMixed = mixedRect.contains(e.x, e.y)
                 downOnMode = modeRect.contains(e.x, e.y)
                 startX = e.x
                 startY = e.y
@@ -178,6 +190,11 @@ class RegionSelectView(
                 invalidate()
             }
             MotionEvent.ACTION_UP -> {
+                if (!dragging && downOnMixed) {
+                    App.prefs.regionMixedOcr = !App.prefs.regionMixedOcr
+                    invalidate()
+                    return true
+                }
                 if (!dragging && downOnMode) {
                     // 点的是切换按钮：只切模式，不退出框选
                     App.prefs.regionCover = !App.prefs.regionCover

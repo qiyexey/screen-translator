@@ -1,0 +1,49 @@
+<resources>
+    <attr name="heroStart" format="color" />
+    <attr name="heroMiddle" format="color" />
+    <attr name="heroEnd" format="color" />
+    <attr name="heroAccent" format="color" />
+
+    <style name="HeroJade" parent="">
+        <item name="heroStart">#073F3E</item>
+        <item name="heroMiddle">#075C54</item>
+        <item name="heroEnd">#077166</item>
+        <item name="heroAccent">#ACF8DA</item>
+    </style>
+
+    <style name="HeroOcean" parent="">
+        <item name="heroStart">#102F5A</item>
+        <item name="heroMiddle">#124C8C</item>
+        <item name="heroEnd">#1766AD</item>
+        <item name="heroAccent">#BDE7FF</item>
+    </style>
+
+    <style name="HeroIris" parent="">
+        <item name="heroStart">#332158</item>
+        <item name="heroMiddle">#54388F</item>
+        <item name="heroEnd">#6B46BA</item>
+        <item name="heroAccent">#E6D7FF</item>
+    </style>
+
+    <style name="HeroRose" parent="">
+        <item name="heroStart">#561D36</item>
+        <item name="heroMiddle">#892B51</item>
+        <item name="heroEnd">#A13A62</item>
+        <item name="heroAccent">#FFD4E5</item>
+    </style>
+
+    <style name="HeroAmber" parent="">
+        <item name="heroStart">#56280F</item>
+        <item name="heroMiddle">#87401B</item>
+        <item name="heroEnd">#9E4C15</item>
+        <item name="heroAccent">#FFE2AF</item>
+    </style>
+
+    <style name="HeroSlate" parent="">
+        <item name="heroStart">#202936</item>
+        <item name="heroMiddle">#364557</item>
+        <item name="heroEnd">#526579</item>
+        <item name="heroAccent">#D8E5F5</item>
+    </style>
+
+</resources>

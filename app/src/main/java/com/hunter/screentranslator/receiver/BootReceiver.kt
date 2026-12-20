@@ -7,8 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.core.app.NotificationCompat
@@ -44,11 +42,9 @@ class BootReceiver : BroadcastReceiver() {
     private fun notifyReEnable(context: Context) {
         val channelId = "boot_reminder"
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(
-                NotificationChannel(channelId, "无障碍重开提醒", NotificationManager.IMPORTANCE_HIGH)
-            )
-        }
+        nm.createNotificationChannel(
+            NotificationChannel(channelId, "无障碍重开提醒", NotificationManager.IMPORTANCE_HIGH)
+        )
 
         val openAccessibility = PendingIntent.getActivity(
             context, 0,
@@ -58,10 +54,7 @@ class BootReceiver : BroadcastReceiver() {
         )
         val openBattery = PendingIntent.getActivity(
             context, 1,
-            Intent(
-                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
@@ -70,7 +63,7 @@ class BootReceiver : BroadcastReceiver() {
             .setContentTitle("屏幕翻译需要重新开启无障碍服务")
             .setContentText("系统重启后无障碍被关闭了，点这里一键前往开启")
             .setContentIntent(openAccessibility)
-            .addAction(0, "顺便设置忽略电池优化（防再掉）", openBattery)
+            .addAction(0, "打开电池优化设置", openBattery)
             .setAutoCancel(true)
             .build()
         nm.notify(NOTIF_ID, notif)

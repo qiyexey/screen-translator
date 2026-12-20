@@ -6,6 +6,7 @@ import android.util.Log
 import com.hunter.screentranslator.api.SOURCE_AUTO
 import com.hunter.screentranslator.api.EngineReadiness
 import com.hunter.screentranslator.api.TranslationEngine
+import com.hunter.screentranslator.api.EngineModels
 import com.hunter.screentranslator.api.engineReadiness
 
 /**
@@ -87,6 +88,17 @@ class Prefs(context: Context) {
     fun raw(key: String): String =
         if (key in SENSITIVE_KEYS) getSecret(key) else sp.getString(key, "") ?: ""
 
+    fun acceptsImage(engine: TranslationEngine = TranslationEngine.fromKey(this.engine)): Boolean {
+        val name = when (engine) {
+            TranslationEngine.DEEPSEEK -> model
+            TranslationEngine.OPENAI -> openaiModel
+            TranslationEngine.QWEN -> if (qwenVision) qwenModel else return false
+            TranslationEngine.GLM -> glmModel
+            else -> ""
+        }
+        return EngineModels.acceptsImage(engine, name)
+    }
+
     fun readiness(engine: TranslationEngine = TranslationEngine.fromKey(this.engine)): EngineReadiness =
         engineReadiness(
             engine,
@@ -99,13 +111,13 @@ class Prefs(context: Context) {
     fun translationConfiguration(): Map<String, Any?> {
         val keys = (SENSITIVE_KEYS - KEY_ASR_API_KEY) + setOf(
             KEY_ENGINE, KEY_BASE_URL, KEY_MODEL, KEY_OPENAI_BASE_URL, KEY_OPENAI_MODEL,
-            KEY_CLAUDE_MODEL, KEY_QWEN_MODEL, KEY_GLM_MODEL, KEY_DOUBAO_MODEL,
+            KEY_CLAUDE_MODEL, "qwen_vision", KEY_QWEN_MODEL, KEY_GLM_MODEL, KEY_DOUBAO_MODEL,
             KEY_MS_REGION, KEY_SOURCE_LANG, KEY_TARGET_LANG, KEY_HYMT_QUANT,
-            KEY_HYMT_CONTEXT, KEY_HYMT_THREADS, KEY_LIVE_ROI, KEY_FALLBACK_ENGINE
+            KEY_HYMT_CONTEXT, KEY_HYMT_THREADS, KEY_LIVE_ROI, KEY_GAME_DIALOGUE, KEY_FALLBACK_ENGINE
         )
         val normal = sp.all
         val secret = spSecret.all
-        return keys.associateWith { secret[it] ?: normal[it] } +
+        return keys.associateWith { secret[it] ?: normal[it] } + mapOf("routing" to Experience.routing, "script" to Experience.script) +
             if (engine == "hymt-local") {
                 val file = HyMtModelStore.fileFor(HyMtQuant.fromId(hymtQuant))
                 mapOf("local_model_size" to file.length(), "local_model_modified" to file.lastModified())
@@ -149,12 +161,12 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putString(KEY_BASE_URL, value).apply()
 
     var model: String
-        get() = sp.getString(KEY_MODEL, "deepseek-chat") ?: "deepseek-chat"
+        get() = EngineModels.resolve(TranslationEngine.DEEPSEEK, sp.getString(KEY_MODEL, null), baseUrl)
         set(value) = sp.edit().putString(KEY_MODEL, value).apply()
 
     /** 翻译引擎：deepseek / google / microsoft / deepl */
     var engine: String
-        get() = sp.getString(KEY_ENGINE, TranslationEngine.BING_WEB.key) ?: TranslationEngine.BING_WEB.key
+        get() = if (Experience.routing == 2) TranslationEngine.HYMT_LOCAL.key else sp.getString(KEY_ENGINE, TranslationEngine.BING_WEB.key) ?: TranslationEngine.BING_WEB.key
         set(value) = sp.edit().putString(KEY_ENGINE, value).apply()
 
     /**
@@ -197,6 +209,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_REGION_COVER, false)
         set(value) = sp.edit().putBoolean(KEY_REGION_COVER, value).apply()
 
+    var regionMixedOcr: Boolean
+        get() = sp.getBoolean("region_mixed_ocr", false)
+        set(value) = sp.edit().putBoolean("region_mixed_ocr", value).apply()
+
     /**
      * 按 App 过滤自动翻译（v1.29.0）：[AppFilterMode] 的 OFF / BLOCK / ALLOW。
      * BLOCK = 名单里的 App 不自动翻译；ALLOW = 只在名单里的 App 自动翻译。
@@ -213,6 +229,7 @@ class Prefs(context: Context) {
     /** [pkg] 是否允许自动翻译（OFF 时永远允许；包名未知时也放行，不误伤） */
     fun autoTranslateAllowedIn(pkg: String?): Boolean {
         if (pkg.isNullOrBlank()) return true
+        if (Experience.rule(pkg).scene == Scene.BLOCK) return false
         return when (appFilterMode) {
             AppFilterMode.BLOCK -> pkg !in appFilterPackages
             AppFilterMode.ALLOW -> pkg in appFilterPackages
@@ -250,7 +267,7 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putString(KEY_OPENAI_BASE_URL, value).apply()
 
     var openaiModel: String
-        get() = sp.getString(KEY_OPENAI_MODEL, "gpt-4o-mini") ?: "gpt-4o-mini"
+        get() = EngineModels.resolve(TranslationEngine.OPENAI, sp.getString(KEY_OPENAI_MODEL, null), openaiBaseUrl)
         set(value) = sp.edit().putString(KEY_OPENAI_MODEL, value).apply()
 
     /** Claude */
@@ -259,8 +276,13 @@ class Prefs(context: Context) {
         set(value) = putSecret(KEY_CLAUDE_API_KEY, value)
 
     var claudeModel: String
-        get() = sp.getString(KEY_CLAUDE_MODEL, "claude-3-5-haiku-20241022") ?: "claude-3-5-haiku-20241022"
-        set(value) = sp.edit().putString(KEY_CLAUDE_MODEL, value).apply()
+        get() {
+            val saved = sp.getString(KEY_CLAUDE_MODEL, null)
+            // 新版保存过的手动选择优先，允许用户再次指定旧版型号。
+            if (sp.getBoolean(KEY_CLAUDE_MODEL_V55, false)) return saved.orEmpty().ifBlank { EngineModels.CLAUDE }
+            return EngineModels.resolve(TranslationEngine.CLAUDE, saved)
+        }
+        set(value) = sp.edit().putString(KEY_CLAUDE_MODEL, value).putBoolean(KEY_CLAUDE_MODEL_V55, true).apply()
 
     /** 通义千问 */
     var qwenApiKey: String
@@ -268,8 +290,23 @@ class Prefs(context: Context) {
         set(value) = putSecret(KEY_QWEN_API_KEY, value)
 
     var qwenModel: String
-        get() = sp.getString(KEY_QWEN_MODEL, "qwen-plus") ?: "qwen-plus"
-        set(value) = sp.edit().putString(KEY_QWEN_MODEL, value).apply()
+        get() = upgradedModel(KEY_QWEN_MODEL, TranslationEngine.QWEN)
+        set(value) = saveModelChoice(KEY_QWEN_MODEL, value)
+
+    private fun upgradedModel(key: String, engine: TranslationEngine): String {
+        val saved = sp.getString(key, null)
+        if (!saved.isNullOrBlank() && sp.getBoolean("${key}_saved_v131", false)) return saved
+        return EngineModels.resolve(engine, saved)
+    }
+
+    private fun saveModelChoice(key: String, value: String) {
+        sp.edit().putString(key, value).putBoolean("${key}_saved_v131", true).apply()
+    }
+
+    // 旧版千问默认仅发送 OCR 文字，升级后仍由用户决定是否发送图片。
+    var qwenVision: Boolean
+        get() = sp.getBoolean("qwen_vision", sp.getString(KEY_QWEN_MODEL, null) != "qwen-plus")
+        set(value) = sp.edit().putBoolean("qwen_vision", value).apply()
 
     /** 智谱 GLM */
     var glmApiKey: String
@@ -277,8 +314,8 @@ class Prefs(context: Context) {
         set(value) = putSecret(KEY_GLM_API_KEY, value)
 
     var glmModel: String
-        get() = sp.getString(KEY_GLM_MODEL, "glm-4-flash") ?: "glm-4-flash"
-        set(value) = sp.edit().putString(KEY_GLM_MODEL, value).apply()
+        get() = upgradedModel(KEY_GLM_MODEL, TranslationEngine.GLM)
+        set(value) = saveModelChoice(KEY_GLM_MODEL, value)
 
     /** 火山豆包（模型填推理接入点 ep-xxx）*/
     var doubaoApiKey: String
@@ -307,8 +344,13 @@ class Prefs(context: Context) {
 
     /** 量化档 id（见 [com.hunter.screentranslator.util.HyMtQuant]） */
     var hymtQuant: String
-        get() = sp.getString(KEY_HYMT_QUANT, "q4_k_m") ?: "q4_k_m"
-        set(value) = sp.edit().putString(KEY_HYMT_QUANT, value).apply()
+        get() {
+            val saved = sp.getString(KEY_HYMT_QUANT, null)
+            if (sp.getBoolean("hymt_selected_v131", false)) return HyMtQuant.fromId(saved.orEmpty()).id
+            val previous = HyMtQuant.fromId(saved ?: HyMtQuant.Q4_K_M.id)
+            return if (HyMtModelStore.status(previous) is HyMtModelStatus.Missing) HyMtQuant.MT3_Q4.id else previous.id
+        }
+        set(value) = sp.edit().putString(KEY_HYMT_QUANT, value).putBoolean("hymt_selected_v131", true).apply()
 
     /** 模型下载源 id（modelscope / huggingface） */
     var hymtSource: String
@@ -363,6 +405,14 @@ class Prefs(context: Context) {
     var selectionTranslate: Boolean
         get() = sp.getBoolean(KEY_SELECTION_TRANSLATE, false)
         set(value) = sp.edit().putBoolean(KEY_SELECTION_TRANSLATE, value).apply()
+
+    var gameDialogue: Boolean
+        get() = sp.getBoolean(KEY_GAME_DIALOGUE, false)
+        set(value) = sp.edit().putBoolean(KEY_GAME_DIALOGUE, value).apply()
+
+    var ballQuickMenu: Boolean
+        get() = sp.getBoolean("ball_quick_menu", false)
+        set(value) = sp.edit().putBoolean("ball_quick_menu", value).apply()
 
     /** 悬浮球模式：拖动悬浮球到文字上松手即翻译该处 */
     var floatingBall: Boolean
@@ -688,6 +738,7 @@ class Prefs(context: Context) {
         private const val KEY_OPENAI_BASE_URL = "openai_base_url"
         private const val KEY_OPENAI_MODEL = "openai_model"
         private const val KEY_CLAUDE_API_KEY = "claude_api_key"
+        private const val KEY_CLAUDE_MODEL_V55 = "claude_model_saved_v55"
         private const val KEY_CLAUDE_MODEL = "claude_model"
         private const val KEY_QWEN_API_KEY = "qwen_api_key"
         private const val KEY_QWEN_MODEL = "qwen_model"
@@ -746,6 +797,7 @@ class Prefs(context: Context) {
         private const val KEY_HYMT_CONTEXT = "hymt_context"
         private const val KEY_HYMT_IDLE_UNLOAD = "hymt_idle_unload"
         private const val KEY_CACHE_MAX_ENTRIES = "cache_max_entries"
+        private const val KEY_GAME_DIALOGUE = "game_dialogue"
         private const val KEY_LIVE_ROI = "live_roi"
         private const val KEY_LIVE_INTERVAL_MS = "live_interval_ms"
         private const val KEY_LIVE_DIFF_THRESHOLD = "live_diff_threshold"

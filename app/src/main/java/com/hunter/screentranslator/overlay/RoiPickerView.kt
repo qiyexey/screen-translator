@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
-import android.os.Build
 import android.util.DisplayMetrics
 import android.util.Log
 import android.util.TypedValue
@@ -23,7 +22,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.hunter.screentranslator.R
 import com.hunter.screentranslator.util.Roi
-import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -50,6 +48,8 @@ class RoiPickerView(
     private val onConfirm: (Rect) -> Unit,
     private val onCancel: () -> Unit
 ) : FrameLayout(ctx) {
+    constructor(context: Context) : this(context, null, {}, {})
+
 
     private val maskView: MaskView
     private val preview: ImageView
@@ -57,11 +57,7 @@ class RoiPickerView(
     private val tvSize: TextView
 
     val wmParams: WindowManager.LayoutParams = WindowManager.LayoutParams().apply {
-        type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+        type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         format = PixelFormat.TRANSLUCENT
         // 刻意不加 FLAG_LAYOUT_NO_LIMITS：它允许窗口超出屏幕，原点会跑到屏幕外，
         // 于是"视图内坐标 == 屏幕坐标"这个前提不成立 —— 正是叠层位置偏移的经典成因。
@@ -364,7 +360,7 @@ class RoiPickerView(
         }
         val bmp = frame
         if (bmp == null) {
-            tvSize.text = "${rect.width()} × ${rect.height()}"
+            tvSize.text = context.getString(R.string.roi_dimensions, rect.width(), rect.height())
             return
         }
         val fr = Roi.toFrameCoords(rect, bmp.width, bmp.height, width, height)
@@ -376,7 +372,7 @@ class RoiPickerView(
         runCatching {
             preview.setImageBitmap(Bitmap.createBitmap(bmp, fr.left, fr.top, fr.width(), fr.height()))
         }
-        tvSize.text = "${rect.width()} × ${rect.height()}"
+        tvSize.text = context.getString(R.string.roi_dimensions, rect.width(), rect.height())
     }
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(

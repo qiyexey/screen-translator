@@ -60,31 +60,31 @@ class BallStyleActivity : BaseActivity() {
         // 透明度：Slider 档位 0..80 映射 20%..100%
         // value 一律 coerceIn —— Slider 与 SeekBar 不同，越界是抛异常而不是静默钳制
         b.seekBallAlpha.value = ((App.prefs.ballAlpha * 100).toInt() - 20).toFloat().coerceIn(0f, 80f)
-        b.tvBallAlphaValue.text = "${(App.prefs.ballAlpha * 100).toInt()}%"
+        b.tvBallAlphaValue.text = getString(R.string.format_percentage, (App.prefs.ballAlpha * 100).toInt())
         b.seekBallAlpha.addOnChangeListener(object : Slider.OnChangeListener {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
                 val p = value.toInt()
-                b.tvBallAlphaValue.text = "${p + 20}%"
+                b.tvBallAlphaValue.text = getString(R.string.format_percentage, p + 20)
             }
         })
 
         // 大小：Slider 档位 0..28 映射 36..64 dp
         b.seekBallSize.value = (App.prefs.ballSizeDp - 36).toFloat().coerceIn(0f, 28f)
-        b.tvBallSizeValue.text = "${App.prefs.ballSizeDp} dp"
+        b.tvBallSizeValue.text = getString(R.string.format_dp, App.prefs.ballSizeDp)
         b.seekBallSize.addOnChangeListener(object : Slider.OnChangeListener {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
                 val p = value.toInt()
-                b.tvBallSizeValue.text = "${p + 36} dp"
+                b.tvBallSizeValue.text = getString(R.string.format_dp, p + 36)
             }
         })
 
         // 结果面板透明度：Slider 档位 0..60 映射 40%..100%
         b.seekPanelAlpha.value = ((App.prefs.panelAlpha * 100).toInt() - 40).toFloat().coerceIn(0f, 60f)
-        b.tvPanelAlphaValue.text = "${(App.prefs.panelAlpha * 100).toInt()}%"
+        b.tvPanelAlphaValue.text = getString(R.string.format_percentage, (App.prefs.panelAlpha * 100).toInt())
         b.seekPanelAlpha.addOnChangeListener(object : Slider.OnChangeListener {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
                 val p = value.toInt()
-                b.tvPanelAlphaValue.text = "${p + 40}%"
+                b.tvPanelAlphaValue.text = getString(R.string.format_percentage, p + 40)
             }
         })
 

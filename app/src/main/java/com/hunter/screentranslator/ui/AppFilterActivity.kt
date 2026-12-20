@@ -8,6 +8,11 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import com.hunter.screentranslator.api.LANG_DISPLAY
+import com.hunter.screentranslator.util.AppRule
+import com.hunter.screentranslator.util.Scene
+import com.hunter.screentranslator.util.Experience
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hunter.screentranslator.App
 import com.hunter.screentranslator.R
 import com.hunter.screentranslator.databinding.ActivityAppFilterBinding
@@ -36,6 +41,41 @@ class AppFilterActivity : BaseActivity() {
     private val picked = HashSet<String>()
     private val iconCache = HashMap<String, Drawable?>()
     private val adapter = AppAdapter()
+    private val rules by lazy { intent.getBooleanExtra("rules", false) }
+    private val modes by lazy { resources.getStringArray(R.array.v2_scenes) }
+
+    private fun configure(item: AppItem) {
+        val rule = Experience.rule(item.pkg)
+        fun save(value: AppRule) {
+            Experience.save(item.pkg, value)
+            adapter.notifyDataSetChanged()
+            refreshCount()
+        }
+        val follow = getString(R.string.v2_rule_follow)
+        val options = arrayOf(getString(R.string.v2_rule_mode, modes[rule.scene.ordinal]),
+            getString(R.string.v2_rule_target, LANG_DISPLAY[rule.target] ?: follow),
+            getString(R.string.v2_rule_reply, LANG_DISPLAY[rule.reply] ?: follow))
+        MaterialAlertDialogBuilder(this).setTitle(item.label).setItems(options) { _, index ->
+            val builder = MaterialAlertDialogBuilder(this).setTitle(item.label)
+            if (index == 0) {
+                builder.setItems(modes) { _, i ->
+                    val changed = rule.copy(scene = Scene.entries[i])
+                    if (changed.scene == Scene.READ || changed.scene == Scene.CHAT) {
+                        MaterialAlertDialogBuilder(this).setTitle(R.string.v2_rule_auto)
+                            .setMessage(R.string.v2_rule_confirm)
+                            .setPositiveButton(R.string.v2_accept) { _, _ -> save(changed) }
+                            .setNegativeButton(android.R.string.cancel, null).show()
+                    } else save(changed)
+                }
+            } else {
+                builder.setItems((listOf(follow) + LANG_DISPLAY.values).toTypedArray()) { _, i ->
+                    val code = LANG_DISPLAY.keys.elementAtOrNull(i - 1).orEmpty()
+                    save(if (index == 1) rule.copy(target = code) else rule.copy(reply = code))
+                }
+            }
+            builder.show()
+        }.show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +84,11 @@ class AppFilterActivity : BaseActivity() {
         EdgeToEdge.install(this)
         b.topAppBar.setNavigationOnClickListener { finish() }
 
+        if (rules) {
+            b.topAppBar.setTitle(R.string.v2_rules)
+            b.filterHelp.setText(R.string.v2_rules_help)
+            b.rgMode.visibility = View.GONE
+        }
         picked += App.prefs.appFilterPackages
         b.rgMode.check(
             when (App.prefs.appFilterMode) {
@@ -64,6 +109,7 @@ class AppFilterActivity : BaseActivity() {
         b.listApps.adapter = adapter
         b.listApps.setOnItemClickListener { _, _, pos, _ ->
             val item = shown.getOrNull(pos) ?: return@setOnItemClickListener
+            if (rules) return@setOnItemClickListener configure(item)
             if (!picked.remove(item.pkg)) picked += item.pkg
             App.prefs.appFilterPackages = picked
             adapter.notifyDataSetChanged()
@@ -102,7 +148,7 @@ class AppFilterActivity : BaseActivity() {
 
     /** 「不限制」时名单不起作用，列表变灰提示一下 */
     private fun refreshEnabled() {
-        val on = App.prefs.appFilterMode != AppFilterMode.OFF
+        val on = rules || App.prefs.appFilterMode != AppFilterMode.OFF
         b.listApps.alpha = if (on) 1f else 0.45f
         b.searchLayout.isEnabled = on
         // 行的可点状态（isEnabled）随模式变，要让 ListView 重新取
@@ -112,6 +158,10 @@ class AppFilterActivity : BaseActivity() {
 
     private fun refreshCount() {
         if (all.isEmpty()) return
+        if (rules) {
+            b.tvCount.text = getString(R.string.v2_rule_count, all.count { Experience.rule(it.pkg) != AppRule() })
+            return
+        }
         b.tvCount.text = if (App.prefs.appFilterMode == AppFilterMode.ALLOW && picked.isEmpty()) {
             getString(R.string.app_filter_allow_empty)
         } else {
@@ -129,19 +179,22 @@ class AppFilterActivity : BaseActivity() {
                 ?: ItemAppFilterBinding.inflate(layoutInflater, parent, false)
             val item = shown[position]
             row.tvLabel.text = item.label
-            row.tvPackage.text = item.pkg
+            val rule = Experience.rule(item.pkg)
+            row.tvPackage.text = if (rules) listOfNotNull(modes[rule.scene.ordinal],
+                LANG_DISPLAY[rule.target], LANG_DISPLAY[rule.reply]).joinToString(" · ") else item.pkg
+            row.cbPicked.visibility = if (rules) View.GONE else View.VISIBLE
             row.cbPicked.isChecked = item.pkg in picked
             // 图标按需加载并缓存：一次性全加载几百个 App 的图标会卡住列表首屏
             val icon = iconCache.getOrPut(item.pkg) {
                 runCatching { packageManager.getApplicationIcon(item.pkg) }.getOrNull()
             }
             row.ivIcon.setImageDrawable(icon)
-            row.root.isEnabled = App.prefs.appFilterMode != AppFilterMode.OFF
+            row.root.isEnabled = rules || App.prefs.appFilterMode != AppFilterMode.OFF
             return row.root
         }
 
         // 「不限制」模式下点了也没意义，整行不可点
-        override fun isEnabled(position: Int) = App.prefs.appFilterMode != AppFilterMode.OFF
+        override fun isEnabled(position: Int) = rules || App.prefs.appFilterMode != AppFilterMode.OFF
         override fun areAllItemsEnabled() = false
     }
 }

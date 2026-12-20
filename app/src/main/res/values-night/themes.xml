@@ -48,6 +48,7 @@
 
         <!-- ==================== 表面与文字 ==================== -->
         <item name="android:colorBackground">@color/md_surface</item>
+        <item name="android:windowBackground">@color/md_surface</item>
         <item name="colorOnBackground">@color/md_on_surface</item>
         <item name="colorSurface">@color/md_surface</item>
         <item name="colorOnSurface">@color/md_on_surface</item>

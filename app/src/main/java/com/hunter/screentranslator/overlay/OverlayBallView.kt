@@ -33,10 +33,13 @@ class OverlayBallView(
     /** v1.8.0 三击：打开图片翻译 */
     private val onBallTripleClick: () -> Unit = {}
 ) : FrameLayout(ctx) {
+    constructor(context: Context) : this(context, { _, _ -> }, {}, {})
+
 
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var moved = false
+    private var movingRestoreBall = false
 
     /** 双击检测：上次 tap 时间 + 待执行的单击任务 */
     private var lastTapTime = 0L
@@ -55,11 +58,7 @@ class OverlayBallView(
     private val styleAlpha: Float get() = App.prefs.ballAlpha
 
     val wmParams: WindowManager.LayoutParams = WindowManager.LayoutParams().apply {
-        type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+        type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         format = PixelFormat.RGBA_8888
         // FLAG_NOT_FOCUSABLE：不抢焦点；FLAG_LAYOUT_IN_SCREEN：坐标系覆盖全屏含状态栏，
         // 与无障碍节点 getBoundsInScreen() 的屏幕绝对坐标一致（否则 y 会偏移一个状态栏高度）
@@ -94,6 +93,20 @@ class OverlayBallView(
         applyStyle(keepCenter = false)
 
         setOnTouchListener(BallTouchListener())
+    }
+
+    private val restore = android.widget.TextView(ctx).apply {
+        setText(com.hunter.screentranslator.R.string.immersive_original)
+        setTextColor(android.graphics.Color.WHITE)
+        textSize = 15f
+        gravity = Gravity.CENTER
+        setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
+        visibility = GONE
+    }.also { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+
+    fun markImmersive(active: Boolean) {
+        restore.visibility = if (active) VISIBLE else GONE
+        contentDescription = if (active) context.getString(com.hunter.screentranslator.R.string.immersive_restore) else null
     }
 
     fun attachToWindow(wm: WindowManager) {
@@ -177,10 +190,11 @@ class OverlayBallView(
                     touchDownX = e.rawX
                     touchDownY = e.rawY
                     moved = false
+                    movingRestoreBall = restore.visibility == VISIBLE
                     longPressFired = false
                     // 轻微变实，提示"摸到了"
                     alpha = (styleAlpha + 1f) / 2f
-                    crosshair.visibility = View.VISIBLE
+                    crosshair.visibility = if (movingRestoreBall) View.GONE else View.VISIBLE
                     // 长按检测（500ms 未移动未松手）
                     val lp = Runnable {
                         longPressFired = true
@@ -207,6 +221,9 @@ class OverlayBallView(
                         wmParams.y = (e.rawY - height / 2).toInt()
                         clampToScreen()
                         runCatching { wm.updateViewLayout(v, wmParams) }
+                        if (movingRestoreBall) {
+                            com.hunter.screentranslator.service.ScreenReaderService.instance?.ballMoved()
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -250,7 +267,9 @@ class OverlayBallView(
                     } else {
                         // 定点翻译：用松手时的球心坐标；球留在原地，不贴边
                         val (cx, cy) = center()
-                        onDrop(cx, cy)
+                        if (movingRestoreBall) {
+                            com.hunter.screentranslator.service.ScreenReaderService.instance?.ballMoved()
+                        } else onDrop(cx, cy)
                         // 轻微反馈：短暂高亮后恢复
                         alpha = 1f
                         postDelayed({ alpha = styleAlpha }, 400)

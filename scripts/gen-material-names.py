@@ -54,6 +54,7 @@ MODULES_ROOT = os.path.expanduser("~/.gradle/caches/modules-2/files-2.1")
 TARGETS = [
     ("com.google.android.material", "material"),
     ("androidx.appcompat", "appcompat"),
+    ("androidx.cardview", "cardview"),
 ]
 
 
@@ -65,7 +66,7 @@ def android_sdk_dir():
             line = line.strip()
             if line.startswith("sdk.dir="):
                 # .properties 里 Windows 路径写成 D:/x 或 D:\\x
-                return line.split("=", 1)[1].replace("\\\\", "\\")
+                return line.split("=", 1)[1].replace("\\:", ":").replace("\\\\", "\\")
     for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
         v = os.environ.get(env)
         if v:
@@ -146,8 +147,13 @@ def scan_aar(path):
 all_attrs, all_styles = set(), set()
 provenance = []  # (label, version, n_attrs, n_styles, n_files)
 
+with open(os.path.join(ROOT, "app", "build.gradle.kts"), encoding="utf-8") as build:
+    gradle = build.read()
 for group_id, artifact in TARGETS:
     aars = find_aars(group_id, artifact)
+    declared = re.search(re.escape(f"{group_id}:{artifact}:") + r'([0-9.]+)"', gradle)
+    if declared:
+        aars = [a for a in aars if os.path.basename(a) == f"{artifact}-{declared.group(1)}.aar"]
     if not aars:
         print(f"[WARN] 找不到 {group_id}:{artifact} 的 AAR，跳过。")
         print("       先跑一次构建把依赖下下来：bash scripts/build.sh debug")
@@ -169,6 +175,9 @@ if not all_attrs and not all_styles:
 sdk = android_sdk_dir()
 if sdk:
     platforms = sorted(glob.glob(os.path.join(sdk, "platforms", "android-*")))
+    compile_sdk = re.search(r"compileSdk\s*=\s*(\d+)", gradle)
+    if compile_sdk:
+        platforms = [p for p in platforms if os.path.basename(p) == f"android-{compile_sdk.group(1)}"]
     if platforms:
         # 取编号最大的平台
         plat = max(platforms, key=lambda p: int(re.search(r"android-(\d+)", p).group(1) \

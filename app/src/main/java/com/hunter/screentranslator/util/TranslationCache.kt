@@ -79,7 +79,7 @@ object TranslationCache {
     private val misses = AtomicLong(0)
     private val pending = AtomicBoolean(false)
 
-    private var appCtx: Context? = null
+    private var storageFile: File? = null
 
     /** 显式锁对象：避免在匿名 lambda 里对 `this` 的指向产生歧义 */
     private val lock = Any()
@@ -96,27 +96,23 @@ object TranslationCache {
 
     /**
      * 在 Application.onCreate 里调一次。
-     * 除记录 Context 外还会**后台预载**：调用点可能在主线程上（协程的默认调度器
+     * 除记录文件路径外还会**后台预载**：调用点可能在主线程上（协程的默认调度器
      * 不保证是 IO），预载把读盘时机挪到启动阶段，避免第一次翻译时在调用线程上读文件。
      */
     fun init(ctx: Context) {
-        appCtx = ctx.applicationContext
+        storageFile = File(ctx.filesDir, FILE_NAME)
         io.execute {
             runCatching { synchronized(lock) { loadLocked() } }
                 .onFailure { Log.e(TAG, "缓存预载失败: $it") }
         }
     }
 
-    private fun file(): File? {
-        val c = appCtx ?: return null
-        return File(c.filesDir, FILE_NAME)
-    }
 
     private fun loadLocked() {
         if (loaded) return
         // 还没 init（拿不到 filesDir）时不标记已载，等 init 之后那次调用再载盘，
         // 否则会永久跳过磁盘缓存、只剩纯内存缓存。
-        val f = file() ?: return
+        val f = storageFile ?: return
         if (f.exists()) {
             runCatching {
                 val arr = JSONArray(f.readText(Charsets.UTF_8))
@@ -196,7 +192,7 @@ object TranslationCache {
             entries = lru.size,
             hits = hits.get(),
             misses = misses.get(),
-            fileBytes = file()?.length() ?: 0L
+            fileBytes = storageFile?.length() ?: 0L
         )
     }
 
@@ -222,7 +218,7 @@ object TranslationCache {
     }
 
     private fun writeNow() {
-        val f = file() ?: return
+        val f = storageFile ?: return
         val arr = JSONArray()
         synchronized(lock) {
             lru.forEach { (k, v) ->

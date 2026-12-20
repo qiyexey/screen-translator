@@ -25,7 +25,8 @@ open class OpenAICompatibleTranslator(
     /** 共享 client（HttpClients 单例）；测试可注入替身 */
     private val client: OkHttpClient = HttpClients.llm,
     /** v1.29.0 自定义术语表：用到的那几条写进提示词 */
-    private val glossary: List<Glossary.Entry> = emptyList()
+    private val glossary: List<Glossary.Entry> = emptyList(),
+    private val tone: String = ""
 ) : Translator, DictionaryLookup {
 
     /**
@@ -54,15 +55,7 @@ open class OpenAICompatibleTranslator(
             val dataUri = "data:$mimeType;base64,${Base64.encodeToString(imageBytes, Base64.NO_WRAP)}"
 
             val body = JSONObject().apply {
-                // 模型名留空时回退到引擎常用的文本模型：实测 DeepSeek 官方端点对
-                // deepseek-chat / deepseek-v4-flash / vision-exp 三个名字都能读图
-                // （服务端统一路由到 deepseek-flash），所以这里不阻断请求。
-                // 若用户的自定义中转不支持图片，会在下方 HTTP 分支拿到明确报错。
-                put("model", model.ifBlank { "deepseek-chat" })
-                put("temperature", 0.1)
-                put("stream", false)
-                // 视觉请求必须给足输出上限，否则长截图的长译文会被截断
-                put("max_tokens", VISION_MAX_TOKENS)
+                EngineModels.chatOptions(this, model, VISION_MAX_TOKENS)
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {
                         put("role", "system")
@@ -130,14 +123,12 @@ open class OpenAICompatibleTranslator(
                 val sourceName = sourceNameOf(sourceLang)
 
                 val body = JSONObject().apply {
-                    put("model", model.ifBlank { "deepseek-chat" })
-                    put("temperature", 0.1)
-                    put("stream", false)
+                    EngineModels.chatOptions(this, model)
                     put("messages", JSONArray().apply {
                         put(JSONObject().apply {
                             put("role", "system")
                             put("content", buildSystemPrompt(targetName, sourceName) +
-                                Glossary.promptSection(text, glossary))
+                                tone + Glossary.promptSection(text, glossary))
                         })
                         put(JSONObject().apply {
                             put("role", "user")
@@ -260,9 +251,7 @@ open class OpenAICompatibleTranslator(
                 val targetName = LANG_DISPLAY[targetLang] ?: targetLang
                 val srcNote = sourceNameOf(sourceLang)?.let { "\n这个词是 $it。" }.orEmpty()
                 val body = JSONObject().apply {
-                    put("model", model.ifBlank { "deepseek-chat" })
-                    put("temperature", 0.1)
-                    put("stream", false)
+                    EngineModels.chatOptions(this, model)
                     put("messages", JSONArray().apply {
                         put(JSONObject().apply {
                             put("role", "system")

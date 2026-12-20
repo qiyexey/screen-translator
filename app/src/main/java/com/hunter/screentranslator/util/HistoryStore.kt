@@ -49,7 +49,8 @@ object HistoryStore {
     @Volatile
     private var cache: MutableList<Item>? = null
 
-    private var appCtx: Context? = null
+    private var storageFile: File? = null
+    @Volatile private var exportFile: File? = null
 
     /** 单调递增的 id 计数器，保证同一毫秒内也不会重复 */
     private var idSeq: Long = 0L
@@ -61,18 +62,15 @@ object HistoryStore {
 
     /** 必须在 Application.onCreate 里调一次（或任意入口首次调用前） */
     fun init(ctx: Context) {
-        appCtx = ctx.applicationContext
+        storageFile = File(ctx.filesDir, FILE_NAME)
+        exportFile = File(ctx.cacheDir, "translate_history.txt")
     }
 
-    private fun file(): File? {
-        val c = appCtx ?: return null
-        return File(c.filesDir, FILE_NAME)
-    }
 
     private fun loadLocked(): MutableList<Item> {
         cache?.let { return it }
         val list = mutableListOf<Item>()
-        val f = file()
+        val f = storageFile
         if (f != null && f.exists()) {
             runCatching {
                 val arr = JSONArray(f.readText(Charsets.UTF_8))
@@ -200,7 +198,7 @@ object HistoryStore {
      */
     private fun persistLocked(list: List<Item>) {
         val snapshot = list.toList()
-        val f = file() ?: return
+        val f = storageFile ?: return
         io.execute {
             runCatching {
                 val arr = JSONArray()
@@ -230,10 +228,9 @@ object HistoryStore {
 
     /** 导出为纯文本（分享/备份用），返回文件路径 */
     fun exportTxt(): File? {
-        val c = appCtx ?: return null
+        val f = exportFile ?: return null
         val list = all()
         if (list.isEmpty()) return null
-        val f = File(c.cacheDir, "translate_history.txt")
         return runCatching {
             val sb = StringBuilder()
             sb.append("屏幕翻译历史导出\n")

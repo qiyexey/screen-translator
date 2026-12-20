@@ -25,7 +25,7 @@ import org.codeshipping.llamakotlin.LlamaModel
 import java.io.File
 
 /**
- * 腾讯 Hy-MT2-1.8B（本地·离线）翻译引擎。
+ * 腾讯 Hy-MT3 / Hy-MT2 1.8B（本地·离线）翻译引擎。
  *
  * 与其它引擎的根本差别：**完全不出网**。模型在设备 CPU 上跑（llama.cpp），
  * 所以它没有密钥、没有额度、断网可用；代价是速度和耗电不如云端。
@@ -90,7 +90,7 @@ class HyMtLocalTranslator(private val quant: HyMtQuant) : Translator {
                 IllegalStateException(
                     "本地引擎一次最多约 $MAX_TOTAL_CHARS 字（这次 ${text.length} 字）。" +
                         "本机 CPU 上更长的文本要等几分钟，建议分段翻译，" +
-                        "或在设置里临时切到云端引擎（如智谱 glm-4-flash 免费档）。"
+                        "或在设置里临时切到云端引擎（如智谱 glm-4.7-flash 免费档）。"
                 )
             )
         }
@@ -99,7 +99,7 @@ class HyMtLocalTranslator(private val quant: HyMtQuant) : Translator {
         if (chunks.size == 1) {
             return HyMtRuntime.generate(
                 buildHyMtPrompt(text, targetName, sourceName),
-                maxTokensFor(text)
+                maxTokensFor(text), quant
             )
         }
 
@@ -113,7 +113,7 @@ class HyMtLocalTranslator(private val quant: HyMtQuant) : Translator {
         chunks.forEachIndexed { i, chunk ->
             val r = HyMtRuntime.generate(
                 buildHyMtPrompt(chunk, targetName, sourceName),
-                maxTokensFor(chunk)
+                maxTokensFor(chunk), quant
             )
             val out = r.getOrNull()
             if (out == null) {
@@ -352,12 +352,12 @@ object HyMtRuntime {
         return "已加载 $key（${m.config.threads} 线程 / 上下文 ${m.config.contextSize}）"
     }
 
-    suspend fun generate(prompt: String, maxNewTokens: Int): Result<String> = try {
+    suspend fun generate(prompt: String, maxNewTokens: Int, quant: HyMtQuant): Result<String> = try {
         // 调用方（读屏在"屏幕又变了"时、输入翻译的 600ms 防抖）会 cancel 上一个 job。
         // 这里先抓住调用方的 Job，供下面的哨兵判断"是我被取消了，还是正常跑完"。
         val callerJob = coroutineContext[Job]
         Result.success(
-        withModel { m ->
+        withModel(quant) { m ->
             // 用模型自身配置复制一份，只改采样参数：避免把 contextSize/threads
             // 这类"加载期参数"在生成期重新传一遍而语义不明。
             val cfg = m.config.copy {
@@ -411,7 +411,7 @@ object HyMtRuntime {
 
     /** 设置页的"预加载模型"：把几秒的加载耗时挪到用户主动点击的时候 */
     suspend fun preload(): Result<Unit> = try {
-        Result.success(withModel { })
+        Result.success(withModel(HyMtQuant.fromId(App.prefs.hymtQuant)) { })
     } catch (ce: CancellationException) {
         throw ce
     } catch (t: Throwable) {
@@ -427,16 +427,15 @@ object HyMtRuntime {
         scope.launch { runCatching { unload() } }
     }
 
-    private suspend fun <T> withModel(block: suspend (LlamaModel) -> T): T = mutex.withLock {
-        val m = ensureLoadedLocked()
+    private suspend fun <T> withModel(quant: HyMtQuant, block: suspend (LlamaModel) -> T): T = mutex.withLock {
+        val m = ensureLoadedLocked(quant)
         lastUsedAt = SystemClock.elapsedRealtime()
         scheduleIdleUnloadLocked()
         block(m)
     }
 
-    private suspend fun ensureLoadedLocked(): LlamaModel {
+    private suspend fun ensureLoadedLocked(quant: HyMtQuant): LlamaModel {
         HyMtDeviceSupport.reasonIfUnsupported?.let { throw IllegalStateException(it) }
-        val quant = HyMtQuant.fromId(App.prefs.hymtQuant)
         val ctx = App.prefs.hymtContext
         // 注意变量名：不能用 threads —— 下面 load{} 的接收者 LlamaConfig 也有 threads，
         // 在带接收者的 lambda 里 `this.threads = threads` 的右边会解析成接收者自己的
@@ -449,7 +448,7 @@ object HyMtRuntime {
         val file = when (val st = HyMtModelStore.status(quant)) {
             is HyMtModelStatus.Ready -> st.file
             HyMtModelStatus.Missing ->
-                throw IllegalStateException("本地模型还没下载。请到 设置 → 翻译引擎与密钥 → 腾讯 Hy-MT2，先点「下载模型」")
+                throw IllegalStateException("本地模型还没下载。请到 设置 → 翻译引擎与密钥 → 腾讯 Hy-MT，先点「下载模型」")
             is HyMtModelStatus.Partial ->
                 throw IllegalStateException(
                     "模型只下了一部分（${st.bytes * 100 / st.expected}%）。回到设置页再点一次「下载模型」可续传"

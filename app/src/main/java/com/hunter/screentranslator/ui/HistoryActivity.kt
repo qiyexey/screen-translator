@@ -64,7 +64,7 @@ class HistoryActivity : BaseActivity() {
 
         b.listBox.removeAllViews()
         val empty = items.isEmpty()
-        b.emptyBox.visibility = if (empty) View.VISIBLE else View.GONE
+        b.tvEmpty.visibility = if (empty) View.VISIBLE else View.GONE
         b.scroll.visibility = if (empty) View.GONE else View.VISIBLE
         b.tvCount.visibility = if (empty) View.GONE else View.VISIBLE
         if (empty) {
@@ -82,7 +82,7 @@ class HistoryActivity : BaseActivity() {
     private fun buildItem(item: HistoryStore.Item): View {
         val v = ItemHistoryBinding.inflate(layoutInflater, b.listBox, false)
 
-        v.tvMeta.text = "${item.timeText()} · ${item.mode}"
+        v.tvMeta.text = getString(R.string.history_meta, item.timeText(), item.mode)
         bindStar(v, item.favorite)
         v.btnStar.setOnClickListener {
             HistoryStore.toggleFavorite(item.id)

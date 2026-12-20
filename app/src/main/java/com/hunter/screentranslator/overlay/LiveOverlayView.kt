@@ -6,7 +6,6 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
@@ -17,7 +16,6 @@ import android.widget.TextView
 import android.util.Log
 import androidx.core.widget.TextViewCompat
 import com.hunter.screentranslator.App
-import com.hunter.screentranslator.api.TranslationEngine
 import com.hunter.screentranslator.util.LiveOverlayMode
 
 /**
@@ -70,11 +68,7 @@ class LiveOverlayView(private val ctx: Context) : LinearLayout(ctx) {
     private var activeCorner = -1
 
     val wmParams: WindowManager.LayoutParams = WindowManager.LayoutParams().apply {
-        type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+        type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         format = PixelFormat.TRANSLUCENT
         flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -88,7 +82,11 @@ class LiveOverlayView(private val ctx: Context) : LinearLayout(ctx) {
     init {
         orientation = VERTICAL
         // 只处理"拖动模式"下的手势；平时窗口本身是 NOT_TOUCHABLE，收不到事件。
-        setOnTouchListener { _, e ->
+        setOnClickListener {
+            if (dragMode) onDragEnd?.invoke(wmParams.x, wmParams.y, wmParams.width, wmParams.height)
+        }
+        isClickable = false
+        setOnTouchListener { view, e ->
             if (!dragMode) return@setOnTouchListener false
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -141,7 +139,13 @@ class LiveOverlayView(private val ctx: Context) : LinearLayout(ctx) {
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    onDragEnd?.invoke(wmParams.x, wmParams.y, wmParams.width, wmParams.height)
+                    if (e.actionMasked == MotionEvent.ACTION_UP &&
+                        dragStartX == wmParams.x && dragStartY == wmParams.y &&
+                        startW == wmParams.width && startH == wmParams.height) {
+                        view.performClick()
+                    } else {
+                        onDragEnd?.invoke(wmParams.x, wmParams.y, wmParams.width, wmParams.height)
+                    }
                     dragKind = 0
                     activeCorner = -1
                     true
@@ -220,6 +224,7 @@ class LiveOverlayView(private val ctx: Context) : LinearLayout(ctx) {
      */
     fun setDraggable(enabled: Boolean, wm: WindowManager, onEnd: ((Int, Int, Int, Int) -> Unit)? = null) {
         dragMode = enabled
+        isClickable = enabled
         dragWm = wm
         onDragEnd = if (enabled) onEnd else null
         applyTouchable()
@@ -298,7 +303,7 @@ class LiveOverlayView(private val ctx: Context) : LinearLayout(ctx) {
 
     /** 当前链路的常规状态文案 */
     private fun statusLabel(): String =
-        if (TranslationEngine.fromKey(App.prefs.engine).visionCapable) "实时翻译 · 读图模式"
+        if (!App.prefs.gameDialogue && App.prefs.acceptsImage()) "实时翻译 · 读图模式"
         else "实时翻译 · 本机识别 + 文本翻译"
 
     fun showMessage(status: String, text: String = "") {

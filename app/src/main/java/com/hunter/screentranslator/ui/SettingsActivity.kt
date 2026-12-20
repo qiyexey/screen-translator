@@ -1,7 +1,6 @@
 package com.hunter.screentranslator.ui
 
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import com.hunter.screentranslator.App
@@ -41,6 +40,8 @@ class SettingsActivity : BaseActivity() {
         b.rowAsr.setOnClickListener {
             startActivity(Intent(this, AsrSettingsActivity::class.java))
         }
+        b.tvPaletteSummary.setText(paletteLabel)
+        b.rowPalette.setOnClickListener { showPalettePicker() }
         b.rowBall.setOnClickListener {
             startActivity(Intent(this, BallStyleActivity::class.java))
         }
@@ -92,16 +93,18 @@ class SettingsActivity : BaseActivity() {
             (App.prefs.ballAlpha * 100).toInt()
         )
 
-        val overlayReady = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-                Settings.canDrawOverlays(this)
-        val permissionsReady = isAccessibilityEnabled() && overlayReady
+        val overlayReady = Settings.canDrawOverlays(this)
+        val enabled = isAccessibilityEnabled()
+        val ocrOnly = !enabled && com.hunter.screentranslator.util.ReadingMode.usesOcr(enabled)
+        val permissionsReady = (enabled || ocrOnly) && overlayReady
         b.tvPermissionSummary.text = getString(
-            if (permissionsReady) R.string.settings_permission_summary_ready
+            if (permissionsReady && ocrOnly) R.string.smart_permissions
+            else if (permissionsReady) R.string.settings_permission_summary_ready
             else R.string.settings_permission_summary_missing
         )
         b.tvPermissionSummary.setTextColor(
             if (permissionsReady) resColor(R.color.md_success)
-            else themeColor(com.google.android.material.R.attr.colorError)
+            else themeColor(androidx.appcompat.R.attr.colorError)
         )
     }
 }

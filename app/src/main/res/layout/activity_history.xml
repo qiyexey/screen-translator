@@ -11,7 +11,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
@@ -102,32 +101,18 @@
                 android:paddingHorizontal="16dp" />
         </androidx.core.widget.NestedScrollView>
 
-        <!-- 空状态：图标 + 一句话，居中 -->
-        <LinearLayout
-            android:id="@+id/emptyBox"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
+        <TextView
+            android:id="@+id/tvEmpty"
+            style="@style/TextAppearance.ScreenTranslator.Body"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            app:drawableTopCompat="@drawable/history_empty_icon"
+            android:drawablePadding="16dp"
             android:gravity="center"
-            android:orientation="vertical"
+            android:lineSpacingExtra="3dp"
             android:paddingHorizontal="40dp"
-            android:visibility="gone">
-
-            <ImageView
-                android:layout_width="56dp"
-                android:layout_height="56dp"
-                android:alpha="0.5"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_history" />
-
-            <TextView
-                android:id="@+id/tvEmpty"
-                style="@style/TextAppearance.ScreenTranslator.Body"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:gravity="center"
-                android:lineSpacingExtra="3dp"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-        </LinearLayout>
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

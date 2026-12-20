@@ -1,5 +1,6 @@
 package com.hunter.screentranslator.service
 
+import com.hunter.screentranslator.util.ReadingMode
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipData
@@ -14,7 +15,15 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.hunter.screentranslator.App
-import com.hunter.screentranslator.api.Translator
+import com.hunter.screentranslator.util.Experience
+import com.hunter.screentranslator.util.Scene
+import com.hunter.screentranslator.util.RegionText
+import com.hunter.screentranslator.util.translateRegionLines
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
+import kotlin.coroutines.coroutineContext
 import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.overlay.OverlayView
 import com.hunter.screentranslator.overlay.RegionCoverView
@@ -27,13 +36,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
@@ -73,9 +77,60 @@ class ScreenReaderService : AccessibilityService() {
     private var clipboard: ClipboardManager? = null
     private var lastClipText: String? = null
 
+    private val immersive by lazy {
+        ImmersiveSession(this, scope, {
+            if (ReadingMode.effective == ReadingMode.STANDARD && Build.VERSION.SDK_INT >= 30) captureScreen() else null
+        }, ::backgroundAt)
+    }
+
+    private val drafts by lazy { DraftEditor(this, scope) }
+    fun editDraft() = drafts.open()
+    fun handleChat(): Boolean {
+        if (!drafts.chatDraftReady()) return false
+        drafts.open()
+        return true
+    }
+
+    fun leftApplication() {
+        drafts.clear()
+        autoOwner = null
+        stopImmersive()
+    }
+
+    private var autoOwner: String? = null
+
+    fun checkAutomaticScene() {
+        if (ReadingMode.effective == ReadingMode.OCR || immersive.active || !App.prefs.overlayEnabled || !OverlayService.ballVisible()) return
+        val root = rootInActiveWindow ?: return
+        val pkg = root.packageName?.toString() ?: return
+        if (root.isPassword || pkg == autoOwner || !App.prefs.autoTranslateAllowedIn(pkg)) return
+        val scene = Experience.rule(pkg).scene
+        if (scene == Scene.READ || scene == Scene.CHAT) startImmersive()
+    }
+
+    fun startImmersive() {
+        if (ReadingMode.effective == ReadingMode.OCR || LiveTranslateService.ocrRunning()) return
+        interruptedReadingAt = null
+        autoOwner = rootInActiveWindow?.packageName?.toString()
+        fullscreenJob?.cancel()
+        selectionJob?.cancel()
+        cancelRegion()
+        immersive.start()
+    }
+
+    fun ballMoved() = immersive.ballMoved()
+
+    fun stopImmersive(): Boolean {
+        val active = immersive.active
+        immersive.stop()
+        return active
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        interruptedReadingAt = null
+        ReadingMode.disconnected = false
         Log.i(TAG, "无障碍服务已连接")
         // v1.29.0：连上了 = 用户想开着（或刚被自动恢复），清掉"用户主动关闭"标记
         App.prefs.accessibilityEverOn = true
@@ -95,28 +150,44 @@ class ScreenReaderService : AccessibilityService() {
 
     private fun ensureOverlayStarted() {
         if (!App.prefs.overlayEnabled) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+        if (!Settings.canDrawOverlays(this)) {
             Log.w(TAG, "悬浮窗权限未授予")
             return
         }
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(Intent(this, OverlayService::class.java))
-            } else {
-                startService(Intent(this, OverlayService::class.java))
-            }
+            startForegroundService(Intent(this, OverlayService::class.java))
         }.onFailure { Log.e(TAG, "启动悬浮窗服务失败: $it") }
     }
 
     // ============================ 事件分发 ============================
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
+        if (event == null || LiveTranslateService.ocrRunning()) return
         // 自家悬浮面板改文字（"正在翻译…" → 译文）也会产生 WINDOW_CONTENT_CHANGED。
         // 不在这里拦掉的话，它会 cancel 掉正在进行的全屏翻译，而新任务又因
         // lastFullscreenText 相同直接返回 —— 面板永远停在"正在翻译…"。
         if (event.packageName?.toString() == packageName) return
 
+        val pkg = event.packageName?.toString()
+        val window = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (window && pkg != autoOwner && rootInActiveWindow?.packageName?.toString() == pkg) {
+            autoOwner = null
+            drafts.windowChanged(pkg)
+            fullscreenJob?.cancel()
+            selectionJob?.cancel()
+        }
+        if (immersive.active) {
+            immersive.changed(event)
+            if (immersive.active || !window) return
+        }
+        when (Experience.rule(pkg).scene) {
+            Scene.READ, Scene.CHAT -> {
+                if (!event.isPassword && pkg != autoOwner) checkAutomaticScene()
+                return
+            }
+            Scene.BLOCK, Scene.MANUAL -> return
+            Scene.DEFAULT -> Unit
+        }
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
@@ -130,6 +201,7 @@ class ScreenReaderService : AccessibilityService() {
                     handleSelectionEvent(event)
                 }
             }
+            else -> return
         }
     }
 
@@ -148,7 +220,7 @@ class ScreenReaderService : AccessibilityService() {
         val pkg = root.packageName?.toString()
         if (pkg == packageName) return  // 不翻译自己
         // v1.29.0：按 App 过滤。被排除的 App 连"读不到文字"的提示都不出，安安静静
-        if (!App.prefs.autoTranslateAllowedIn(pkg)) return
+        if (!App.prefs.autoTranslateAllowedIn(pkg) || Experience.rule(pkg).scene != Scene.DEFAULT) return
 
         val collected = StringBuilder()
         collectText(root, collected, 0)
@@ -192,7 +264,7 @@ class ScreenReaderService : AccessibilityService() {
         val pkg = event.packageName?.toString()
 
         if (pkg == packageName) return
-        if (!App.prefs.autoTranslateAllowedIn(pkg)) return
+        if (!App.prefs.autoTranslateAllowedIn(pkg) || Experience.rule(pkg).scene != Scene.DEFAULT) return
 
         // 关键过滤：可编辑节点（输入框/搜索框）的选区事件多为系统自动全选（如点击
         // 搜索框全选旧关键词），不是用户主动划词，直接忽略，避免各页面误触发翻译。
@@ -265,7 +337,7 @@ class ScreenReaderService : AccessibilityService() {
                 }
 
                 val (text, exact) = hit
-                Log.i(TAG, "[定点] 命中${if (exact) "" else "（附近容错）"}「${text.take(40)}…」(${text.length} 字符)")
+                Log.i(TAG, "[定点] 命中${if (exact) "" else "（附近容错）"}(${text.length} 字符)")
                 translateAndShow(text, "[定点]")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // 作用域取消，正常路径 —— 复位交给 finally
@@ -346,173 +418,151 @@ class ScreenReaderService : AccessibilityService() {
 
     // ============================ 模式4：框选翻译（v1.5.0） ============================
 
-    /**
-     * 框选翻译：收集屏幕坐标矩形 [region] 内的所有文字节点并翻译。
-     *
-     * 命中规则：节点 bounds 的中心点落在选区内即命中（比"完全包含"宽松，
-     * 比"相交"干净——不会把只蹭到一条边的侧栏文字卷进来）。
-     * 排序规则：按 top 升序、left 升序，还原阅读顺序后逐节点换行拼接。
-     */
-    /** 框选里的一行：文字 + 屏幕坐标（覆盖原文模式按它摆译文） */
-    private data class RegionLine(val text: String, val box: Rect)
+    // 启动、取消和悬浮窗修改都在主线程串行执行。
+    private var regionJob: Job? = null
+    private var captureOwner: Job? = null
 
-    /**
-     * [cover] = true 时译文逐行盖在原文位置上（v1.29.2「覆盖原文」），否则照旧显示在面板里。
-     */
+    fun cancelRegion() {
+        regionJob?.cancel()
+        regionJob = null
+        if (captureOwner != null) {
+            captureOwner = null
+            OverlayService.hideForCapture(false)
+        }
+    }
+
     fun translateInRegion(region: Rect, cover: Boolean = false) {
-        Log.i(TAG, "[框选] rect=$region cover=$cover")
-        scope.launch {
-            val root = activeRoot()
-            if (root == null) {
-                OverlayService.update("⚠️ 读不到当前界面", "请确认无障碍服务已开启")
-                return@launch
-            }
-
-            val entries = mutableListOf<RegionLine>()
-            val seen = HashSet<String>()  // 父子节点文字重复（WebView 常见）只取一份
-            val r = Rect()
-
-            fun dfs(node: AccessibilityNodeInfo?, depth: Int) {
-                if (node == null || depth > MAX_DEPTH) return
-                val t = node.text
-                if (t != null && t.isNotBlank()) {
-                    node.getBoundsInScreen(r)
-                    val cx = (r.left + r.right) / 2
-                    val cy = (r.top + r.bottom) / 2
-                    if (region.contains(cx, cy) && seen.add(t.toString())) {
-                        entries.add(RegionLine(t.toString().trim(), Rect(r)))
-                    }
-                }
-                for (i in 0 until node.childCount) {
-                    dfs(node.getChild(i), depth + 1)
-                }
-            }
-            dfs(root, 0)
-
-            val viaOcr = entries.isEmpty()
-            val canShoot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-            if (viaOcr && !canShoot) {
-                if (cover) OverlayService.setCaptureHidden(false)
-                OverlayService.update(
-                    "📍 框选区域内没有文字",
-                    "这个区域读不到文字节点，识别图片里的字需要 Android 11 及以上"
-                )
-                return@launch
-            }
-            // 覆盖模式要按原文底色选贴片明暗，所以即使读到了节点也截一帧来取样
-            val shot = if ((viaOcr || cover) && canShoot) {
-                // 先把自家悬浮球/面板藏起来，等一帧画面刷新后再截，免得截到自己
-                OverlayService.setCaptureHidden(true)
-                delay(CAPTURE_SETTLE_MS)
-                captureScreen().also { OverlayService.setCaptureHidden(false, showPanel = !cover) }
-            } else null
-
+        cancelRegion()
+        regionJob = scope.launch {
             try {
-                val lines: List<RegionLine> = if (viaOcr) {
-                    // v1.29.2：图片里的字、游戏/画布渲染的字没有文字节点 → 截屏裁出选区走本机 OCR
-                    Log.d(TAG, "[框选] 选区内没有文字节点，改用截屏 OCR")
-                    if (shot == null) {
-                        if (cover) OverlayService.setCaptureHidden(false)
-                        OverlayService.update("⚠️ 截屏失败", "系统没给出画面。若刚升级过 App，请到系统设置里把无障碍服务关掉再打开一次")
-                        return@launch
-                    }
-                    ocrRegion(shot, region, cover) ?: return@launch
-                } else {
-                    entries.sortedWith(compareBy({ it.box.top }, { it.box.left }))
-                }
-
-                if (cover && OverlayService.coverBegin(lines.map { RegionCoverView.Line(it.box, isLightAt(shot, it.box)) })) {
-                    coverTranslate(lines, if (viaOcr) "[框选·覆盖·识图]" else "[框选·覆盖]")
-                    return@launch
-                }
-
-                // 面板模式（或覆盖层没开起来）：与原来一样整段翻译显示在面板里
-                if (cover) OverlayService.setCaptureHidden(false)  // 覆盖模式下面板一直藏着，这里请回来
-                val text = lines.joinToString("\n") { it.text }
-                Log.i(TAG, "[框选] ${if (viaOcr) "OCR 识别" else "命中"} ${lines.size} 行、${text.length} 字符，开始翻译")
-                translateAndShow(text, if (viaOcr) "[框选·识图]" else "[框选]")
-            } finally {
-                shot?.recycle()
+                translateRegion(region, cover)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "[框选] 翻译失败 ${e.javaClass.simpleName}")
+                if (cover) OverlayService.coverClose()
+                OverlayService.updateAwait("⚠️ 框选翻译失败", "翻译失败：${e.message ?: "请检查网络和引擎设置"}")
             }
         }
     }
 
-    /**
-     * 框选的 OCR 兜底（v1.29.2）：从整屏截图 [shot] 裁出选区 → 本机 OCR，返回屏幕坐标的行；
-     * 认不出字时自己报错并返回 null。
-     *
-     * 截屏用 [AccessibilityService.takeScreenshot]（Android 11+，需 canTakeScreenshot）而不是
-     * MediaProjection：不弹录屏授权、不常驻，只在需要时截这一次，图片不出设备。
-     */
-    private suspend fun ocrRegion(shot: Bitmap, region: Rect, cover: Boolean): List<RegionLine>? {
-        val l = region.left.coerceIn(0, shot.width - 1)
-        val t = region.top.coerceIn(0, shot.height - 1)
-        val r = region.right.coerceIn(l + 1, shot.width)
-        val b = region.bottom.coerceIn(t + 1, shot.height)
-        val crop = runCatching { Bitmap.createBitmap(shot, l, t, r - l, b - t) }.getOrNull()
-        if (crop == null) {
-            if (cover) OverlayService.setCaptureHidden(false)
-            OverlayService.update("⚠️ 截屏失败", "选区超出了屏幕范围，请重新框选")
-            return null
+    private val RegionText.box get() = Rect(left, top, right, bottom)
+
+    private suspend fun translateRegion(region: Rect, cover: Boolean) {
+        val nodes = mutableListOf<RegionText>()
+        val protected = mutableListOf<Rect>()
+        val job = coroutineContext[Job]!!
+        fun dfs(node: AccessibilityNodeInfo?, depth: Int) {
+            job.ensureActive()
+            if (node == null || depth > MAX_DEPTH) return
+            if (node.isPassword) {
+                protected.add(Rect().also { node.getBoundsInScreen(it) })
+                return
+            }
+            val text = node.text?.toString()?.trim()
+            if (!text.isNullOrEmpty() && node.isVisibleToUser) {
+                val r = Rect().also { node.getBoundsInScreen(it) }
+                if (!r.isEmpty && region.contains(r.centerX(), r.centerY())) {
+                    nodes.add(RegionText(text, r.left, r.top, r.right, r.bottom))
+                }
+            }
+            for (i in 0 until node.childCount) dfs(node.getChild(i), depth + 1)
+        }
+        dfs(activeRoot(), 0)
+        val canShoot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        if (nodes.isEmpty() && !canShoot) {
+            OverlayService.updateAwait("📍 框选区域内没有文字", "识别图片里的字需要 Android 11 及以上")
+            return
         }
 
-        if (!cover) OverlayService.update("（正在识别图片里的文字…）", "正在翻译…")
-        // 与图片翻译页同一套识别（源语言为自动时默认中文模型）
+        val useOcr = nodes.isEmpty() || App.prefs.regionMixedOcr
+        var shot: Bitmap? = null
+        val lines: List<RegionText>
+        val chips: List<RegionCoverView.Line>?
+        val mode: String
+        try {
+            if (canShoot && (useOcr || cover)) {
+                try {
+                    withContext(Dispatchers.Main.immediate) {
+                        captureOwner = job
+                        OverlayService.hideForCapture(true)
+                    }
+                    delay(CAPTURE_SETTLE_MS)
+                    shot = captureScreen()
+                } finally {
+                    withContext(NonCancellable + Dispatchers.Main.immediate) {
+                        if (captureOwner === job) {
+                            captureOwner = null
+                            OverlayService.hideForCapture(false)
+                        }
+                    }
+                }
+            }
+            job.ensureActive()
+            if (nodes.isEmpty() && shot == null) {
+                OverlayService.updateAwait("⚠️ 截屏失败", "请检查无障碍服务是否开启，或稍后重新框选")
+                return
+            }
+            val ocr = if (useOcr && shot != null) {
+                if (!cover) OverlayService.updateAwait("（正在识别图片里的文字…）", "正在翻译…")
+                ocrRegion(shot, region).filter { line -> protected.none { Rect.intersects(it, line.box) } }
+            } else emptyList()
+            lines = RegionText.merge(nodes, ocr)
+            if (lines.isEmpty()) {
+                OverlayService.updateAwait("📍 框选区域内没有文字", "请贴近文字框选，或指定图片上的源语言")
+                return
+            }
+            val suffix = when {
+                nodes.isEmpty() -> "·识图"
+                lines.any { it !in nodes } -> "·混合"
+                else -> ""
+            }
+            mode = "[框选${if (cover) "·覆盖" else ""}$suffix]"
+            chips = if (cover) lines.map { RegionCoverView.Line(it.box, backgroundAt(shot, it.box)) } else null
+        } finally {
+            shot?.recycle()
+        }
+        job.ensureActive()
+        if (chips != null && OverlayService.coverBegin(chips)) {
+            coverTranslate(lines, mode)
+        } else {
+            translateAndShow(lines.joinToString("\n") { it.text }, mode)
+        }
+    }
+
+    private suspend fun ocrRegion(shot: Bitmap, region: Rect): List<RegionText> {
+        val bounds = Rect(region)
+        if (!bounds.intersect(0, 0, shot.width, shot.height)) return emptyList()
+        val crop = runCatching {
+            Bitmap.createBitmap(shot, bounds.left, bounds.top, bounds.width(), bounds.height())
+        }.getOrNull() ?: return emptyList()
+        // ML Kit 仍在读取图片时不能回收位图，等待本次识别结束后再响应取消。
         val lines = try {
-            OcrEngine.recognizeFor(crop, App.prefs.sourceLang, OcrEngine.Script.CHINESE)
+            withContext(NonCancellable) {
+                OcrEngine.recognizeFor(crop, App.prefs.sourceLang, OcrEngine.Script.CHINESE)
+            }
         } finally {
             if (crop !== shot) crop.recycle()
         }
-        if (lines.isEmpty()) {
-            Log.d(TAG, "[框选] OCR 也没认出文字")
-            if (cover) OverlayService.setCaptureHidden(false)
-            OverlayService.update(
-                "📍 框选区域内没有文字",
-                "截屏识别也没认出文字\n\n试试框得更贴近文字，或在设置里把源语言设成图片上的语言"
-            )
-            return null
+        coroutineContext.ensureActive()
+        return lines.map {
+            val r = Rect(it.box).apply { offset(bounds.left, bounds.top) }
+            RegionText(it.text.trim(), r.left, r.top, r.right, r.bottom)
         }
-        // OCR 的框是相对裁切图的，平移回屏幕坐标
-        return lines.map { RegionLine(it.text.trim(), Rect(it.box).apply { offset(l, t) }) }
     }
 
-    /**
-     * 覆盖原文模式的翻译：先整段一次请求（带上下文、省请求），按行拆回；
-     * 行数对不上（模型合并/拆分了行）就退回逐行翻译，保证每块译文盖在自己那一行上。
-     */
-    private suspend fun coverTranslate(lines: List<RegionLine>, mode: String) {
+    private suspend fun coverTranslate(lines: List<RegionText>, mode: String) {
         val translator = TranslatorFactory.current()
         val target = App.prefs.targetLang
-        // 一行内的换行压成空格，否则整段拆回时行数必然对不上
-        val src = lines.map { it.text.replace('\n', ' ') }
-        Log.i(TAG, "$mode ${lines.size} 行，开始翻译")
-
-        val out = arrayOfNulls<String>(src.size)
-        val whole = translator.translate(src.joinToString("\n"), target, App.prefs.sourceLang).getOrNull()
-        val split = whole?.trim()?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() }
-        if (split != null && split.size == src.size) {
-            split.forEachIndexed { i, s -> out[i] = s; OverlayService.coverChip(i, s) }
-        } else {
-            if (whole != null) Log.w(TAG, "$mode 行数不匹配（送出 ${src.size} 行，返回 ${split?.size} 行）→ 逐行翻译")
-            val sem = Semaphore(COVER_PARALLEL)
-            coroutineScope {
-                src.indices.map { i ->
-                    async {
-                        sem.withPermit {
-                            translator.translate(src[i], target, App.prefs.sourceLang).getOrNull()
-                                ?.trim()?.takeIf { it.isNotEmpty() }
-                                ?.let { out[i] = it; OverlayService.coverChip(i, it) }
-                        }
-                    }
-                }.awaitAll()
-            }
+        val source = App.prefs.sourceLang
+        val src = lines.map { it.text.lines().joinToString(" ") }
+        val out = translateRegionLines(src, { translator.translate(it, target, sourceLang = source) }) { i, value ->
+            OverlayService.coverChip(i, value)
         }
-
         val ok = out.count { it != null }
         if (ok == 0) {
             OverlayService.coverClose()
-            OverlayService.setCaptureHidden(false)
-            OverlayService.update(src.joinToString("\n").take(300), "翻译失败：引擎没有返回结果，请检查网络或换个引擎")
+            OverlayService.updateAwait(src.joinToString("\n").take(300), "翻译失败：引擎没有返回结果，请检查网络或换个引擎")
             return
         }
         OverlayService.coverStatus(
@@ -532,25 +582,20 @@ class ScreenReaderService : AccessibilityService() {
         Log.i(TAG, "$mode 完成 $ok/${src.size} 行")
     }
 
-    /** 截图里 [box] 一带是不是浅底（与图片翻译同一套取样：6×3 个点的平均亮度） */
-    private fun isLightAt(shot: Bitmap?, box: Rect): Boolean {
-        if (shot == null || shot.isRecycled) return false
-        val l = box.left.coerceIn(0, shot.width - 1)
-        val r = box.right.coerceIn(l + 1, shot.width)
-        val t = box.top.coerceIn(0, shot.height - 1)
-        val b = box.bottom.coerceIn(t + 1, shot.height)
-        var sum = 0.0
-        var n = 0
-        for (i in 0 until 6) for (j in 0 until 3) {
-            val c = shot.getPixel((l + (r - l) * i / 6).coerceIn(0, shot.width - 1), (t + (b - t) * j / 3).coerceIn(0, shot.height - 1))
-            sum += (0.299 * android.graphics.Color.red(c) + 0.587 * android.graphics.Color.green(c) +
-                0.114 * android.graphics.Color.blue(c)) / 255.0
-            n++
+    /** 取样原文框上下边缘的中间亮度像素，减少文字笔画对底色的影响。 */
+    private fun backgroundAt(shot: Bitmap?, box: Rect): Int {
+        if (shot == null) return android.graphics.Color.rgb(24, 28, 34)
+        val colors = mutableListOf<Int>()
+        for (i in 0..8) for (edge in listOf(box.top, box.bottom - 1)) {
+            val x = (box.left + box.width() * (2 * i + 1) / 18).coerceIn(0, shot.width - 1)
+            colors.add(shot.getPixel(x, edge.coerceIn(0, shot.height - 1)))
         }
-        return n > 0 && sum / n > 0.55
+        colors.sortBy { android.graphics.Color.luminance(it) }
+        return colors[colors.size / 2] or android.graphics.Color.BLACK
     }
 
     /** 无障碍截屏，转成可读写的软件位图；失败返回 null */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
     private suspend fun captureScreen(): Bitmap? = suspendCancellableCoroutine { cont ->
         runCatching {
@@ -566,7 +611,7 @@ class ScreenReaderService : AccessibilityService() {
                                 ?.let { hw -> hw.copy(Bitmap.Config.ARGB_8888, false).also { hw.recycle() } }
                         }.getOrNull()
                         buffer.close()
-                        if (cont.isActive) cont.resume(bmp)
+                        cont.resume(bmp) { _, bitmap, _ -> bitmap?.recycle() }
                     }
 
                     override fun onFailure(errorCode: Int) {
@@ -594,7 +639,7 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        if (!App.prefs.clipboardTranslate) return@OnPrimaryClipChangedListener
+        if (ReadingMode.selected == ReadingMode.OCR || LiveTranslateService.ocrRunning() || immersive.active || !App.prefs.clipboardTranslate) return@OnPrimaryClipChangedListener
         val cm = clipboard ?: return@OnPrimaryClipChangedListener
         // 注意：Android 10+ 起，后台应用（含无障碍服务）读取剪贴板会被系统限制，
         // primaryClip 通常返回 null。该功能因此可能无效，属平台限制而非缺陷。
@@ -606,7 +651,8 @@ class ScreenReaderService : AccessibilityService() {
         if (text.length < 2 || text == lastClipText) return@OnPrimaryClipChangedListener
         lastClipText = text
         // v1.29.0：剪贴板事件不带来源 App，用当前前台窗口代替
-        if (!App.prefs.autoTranslateAllowedIn(rootInActiveWindow?.packageName?.toString())) {
+        val clipOwner = rootInActiveWindow?.packageName?.toString()
+        if (Experience.rule(clipOwner).scene != Scene.DEFAULT || !App.prefs.autoTranslateAllowedIn(clipOwner)) {
             return@OnPrimaryClipChangedListener
         }
         if (App.prefs.skipSameLanguage && ScriptDetector.isAlreadyIn(text, App.prefs.targetLang)) {
@@ -622,7 +668,7 @@ class ScreenReaderService : AccessibilityService() {
     private suspend fun translateAndShow(text: String, mode: String, allowDictionary: Boolean = true) {
         // v1.29.0：选中的是单个单词时先查词，查到就不再翻译
         if (allowDictionary && WordLookup.tryShow(text, mode)) return
-        OverlayService.update(text.take(300), "正在翻译…")
+        OverlayService.updateAwait(text.take(300), "正在翻译…")
         // 每次取当前选择的引擎，切换引擎立即生效
         val translator = TranslatorFactory.current()
         val result = translator.translate(text, App.prefs.targetLang, App.prefs.sourceLang)
@@ -630,11 +676,11 @@ class ScreenReaderService : AccessibilityService() {
         val translated = result.fold(
             onSuccess = { succeeded = true; it },
             onFailure = { e ->
-                Log.e(TAG, "$mode 翻译失败", e)
+                Log.e(TAG, "$mode 翻译失败 ${e.javaClass.simpleName}")
                 "翻译失败：${e.message ?: "未知错误"}"
             }
         )
-        OverlayService.update(text.take(300), translated)
+        OverlayService.updateAwait(text.take(300), translated)
         // v1.8.0：只记录成功的翻译。这是全部 8 个翻译入口的唯一汇聚点，
         // 在这里落库即可覆盖无障碍/划词/定点/框选/输入/语音/视频/剪贴板。
         if (succeeded) {
@@ -693,9 +739,32 @@ class ScreenReaderService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() {}
+    // Some devices interrupt feedback just before the service unbinds. An interrupt alone
+    // (or closing reading normally) is not evidence of a lost accessibility connection.
+    private var interruptedReadingAt: Long? = null
+
+    override fun onInterrupt() {
+        if (stopImmersive()) interruptedReadingAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        stopImmersive()
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        drafts.clear()
+        ReadingMode.disconnected = true
+        val interrupted = interruptedReadingAt?.let {
+            android.os.SystemClock.elapsedRealtime() - it in 0L..2_000L
+        } == true
+        interruptedReadingAt = null
+        if (stopImmersive() || interrupted) {
+            ReadingMode.recordDrop()
+            android.widget.Toast.makeText(this, com.hunter.screentranslator.R.string.mode_lost_toast,
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+        cancelRegion()
         Log.w(TAG, "无障碍服务被解绑")
         // v1.29.0：区分"用户在设置里关掉"和"被强行停止"。强行停止时系统也可能先解绑、
         // 紧接着（毫秒级）杀进程；所以不立刻记账，等 3 秒进程还活着才算用户主动关闭。
@@ -710,11 +779,14 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        drafts.clear()
+        stopImmersive()
         clipboard?.let { cm ->
             // 用同一个 clipListener 实例注销（修复泄漏的关键）
             runCatching { cm.removePrimaryClipChangedListener(clipListener) }
         }
         clipboard = null
+        cancelRegion()
         scope.cancel()
         instance = null
         super.onDestroy()
@@ -729,9 +801,6 @@ class ScreenReaderService : AccessibilityService() {
 
         /** 藏起悬浮球/面板后等多久再截屏（给系统一帧以上的刷新时间） */
         private const val CAPTURE_SETTLE_MS = 120L
-
-        /** 覆盖原文模式退回逐行翻译时的并发上限（与图片翻译的逐行贴合同量级，避免被限流） */
-        private const val COVER_PARALLEL = 3
 
         /** 覆盖层顶部「已翻译 N 行」提示停留多久 */
         private const val COVER_STATUS_MS = 3_000L

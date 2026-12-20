@@ -29,6 +29,7 @@ class TriggerSettingsActivity : BaseActivity() {
         b.swAutoTranslate.isChecked = App.prefs.autoTranslate
         b.swOverlay.isChecked = App.prefs.overlayEnabled
         b.swSelectionTranslate.isChecked = App.prefs.selectionTranslate
+        b.swQuickMenu.isChecked = App.prefs.ballQuickMenu
         b.swFloatingBall.isChecked = App.prefs.floatingBall
         b.swClipboardTranslate.isChecked = App.prefs.clipboardTranslate
         b.swSkipSameLanguage.isChecked = App.prefs.skipSameLanguage
@@ -43,6 +44,7 @@ class TriggerSettingsActivity : BaseActivity() {
             App.prefs.autoTranslate = b.swAutoTranslate.isChecked
             App.prefs.overlayEnabled = b.swOverlay.isChecked
             App.prefs.selectionTranslate = b.swSelectionTranslate.isChecked
+            App.prefs.ballQuickMenu = b.swQuickMenu.isChecked
             App.prefs.floatingBall = b.swFloatingBall.isChecked
             App.prefs.clipboardTranslate = b.swClipboardTranslate.isChecked
             App.prefs.skipSameLanguage = b.swSkipSameLanguage.isChecked

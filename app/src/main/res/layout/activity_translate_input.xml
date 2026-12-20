@@ -4,7 +4,6 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
     <!-- M3 TopAppBar（v1.19.0）：替代原来手写的"返回"文字按钮 + 标题 TextView -->
@@ -19,61 +18,150 @@
         app:subtitle="@string/translate_input_tv_engine_info"
         app:menu="@menu/menu_translate_input" />
 
-    <com.google.android.material.divider.MaterialDivider
-        style="@style/Widget.ScreenTranslator.Divider"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="1dp" />
+        android:layout_height="match_parent"
+        android:id="@+id/panels"
+        android:baselineAligned="false"
+        android:orientation="vertical"
+        android:paddingHorizontal="10dp"
+        android:paddingBottom="8dp">
 
-    <!-- 输入区 -->
-    <com.google.android.material.textfield.TextInputLayout
-        style="@style/Widget.Material3.TextInputLayout.FilledBox"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="4"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="16dp"
-        android:layout_marginBottom="12dp"
-        android:hint="@string/translate_input_t02">
-
-        <com.google.android.material.textfield.TextInputEditText
-            android:id="@+id/etInput"
+        <RelativeLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="top"
-            android:inputType="textMultiLine"
-            android:textSize="16sp" />
-    </com.google.android.material.textfield.TextInputLayout>
+            android:layout_height="0dp"
+            android:layout_margin="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_v2_sheet">
 
-    <!-- 译文区 -->
-    <TextView
-        style="@style/TextAppearance.ScreenTranslator.Caption"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="20dp"
-        android:layout_marginBottom="8dp"
-        android:text="@string/common_t07"
-        android:textColor="?attr/colorPrimary"
-        android:textStyle="bold" />
+            <LinearLayout
+                android:id="@+id/sourceHeading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="6dp">
 
-    <androidx.core.widget.NestedScrollView
-        android:id="@+id/scrollResult"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="6"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginBottom="16dp"
-        android:background="@drawable/bg_translation_panel"
-        android:fillViewport="true">
+                <TextView
+                    android:id="@+id/tvSourceLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/tvResult"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPaste"
+                    style="@style/Widget.ScreenTranslator.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/ui_paste"
+                    app:icon="@drawable/ic_edit"
+                    app:iconPadding="5dp"
+                    app:iconSize="16dp" />
+            </LinearLayout>
+            <androidx.appcompat.widget.AppCompatEditText
+                android:id="@+id/etInput"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_below="@id/sourceHeading"
+                android:layout_above="@+id/tvInputCount"
+                android:paddingHorizontal="16dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="8dp"
+                android:background="@null"
+                android:gravity="top|start"
+                android:hint="@string/translate_input_t02"
+                android:imeOptions="flagNoExtractUi"
+                android:inputType="textMultiLine"
+                android:lineSpacingExtra="4dp"
+                android:scrollbars="vertical"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/tvInputCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentBottom="true"
+                android:layout_alignParentEnd="true"
+                android:layout_marginEnd="16dp"
+                android:layout_marginBottom="8dp"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="12sp" />
+        </RelativeLayout>
+
+        <RelativeLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:padding="16dp"
-            android:text="@string/common_tv_result"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="17sp"
-            android:lineSpacingExtra="4dp"
-            android:background="@android:color/transparent" />
-    </androidx.core.widget.NestedScrollView>
+            android:layout_height="0dp"
+            android:layout_margin="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_result_card">
+
+            <LinearLayout
+                android:id="@+id/targetHeading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="6dp">
+
+                <TextView
+                    android:id="@+id/tvTargetLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCopy"
+                    style="@style/Widget.ScreenTranslator.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/ui_copy"
+                    app:icon="@drawable/ic_copy"
+                    app:iconPadding="5dp"
+                    app:iconSize="16dp" />
+            </LinearLayout>
+            <ProgressBar
+                android:id="@+id/translationProgress"
+                android:layout_below="@id/targetHeading"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:layout_marginHorizontal="16dp"
+                android:indeterminate="true"
+                android:visibility="gone" />
+
+            <androidx.core.widget.NestedScrollView
+                android:id="@+id/scrollResult"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_below="@id/targetHeading"
+                android:fillViewport="true">
+
+                <TextView
+                    android:id="@+id/tvResult"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="16dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="16dp"
+                    android:textIsSelectable="true"
+                    android:accessibilityLiveRegion="polite"
+                    android:lineSpacingExtra="5dp"
+                    android:textSize="18sp" />
+            </androidx.core.widget.NestedScrollView>
+        </RelativeLayout>
+    </LinearLayout>
 </LinearLayout>

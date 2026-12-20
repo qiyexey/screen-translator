@@ -37,7 +37,7 @@ import com.hunter.screentranslator.R
  *
  * 2. [padContent] 把系统栏高度作为 **padding** 加到内容根视图上。
  *    这里刻意选 padding 而不是 margin：padding 画在背景**之内**，
- *    而所有布局的根节点都带 `android:background="@color/bg_primary"`，
+ *    根视图沿用当前主题的背景色，
  *    于是根视图的背景会自然延伸到状态栏/导航栏底下，视觉上完全无缝，
  *    不需要给 13 个布局逐个改 XML。
  *
@@ -62,7 +62,7 @@ object EdgeToEdge {
     }
 
     /**
-     * 状态栏与导航栏全透明 —— 让根视图的 `bg_primary` 直接透上来。
+     * 状态栏与导航栏全透明 —— 让根视图的 主题背景色 直接透上来。
      *
      * `SystemBarStyle.auto(lightScrim, darkScrim)` 会按 `uiMode` 自动判断深浅：
      * 浅色模式用浅色底配深色图标，深色模式反之。传 `Color.TRANSPARENT` 即

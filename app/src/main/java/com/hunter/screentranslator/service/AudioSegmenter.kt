@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream
  */
 class AudioSegmenter(
     private val sampleRate: Int = 16000,
+    private val limitMs: Int = 15_000,
     private val onSegment: (ByteArray) -> Unit
 ) {
 
@@ -37,6 +38,7 @@ class AudioSegmenter(
         }
 
         val isVoice = rms > noiseFloor * 3f && rms > ABS_VOICE_THRESHOLD
+        if (!inSpeech && !isVoice) return
         buffer.write(pcm, 0, byteCount)
 
         if (isVoice) {
@@ -45,7 +47,6 @@ class AudioSegmenter(
             silenceMs = 0f
         } else if (inSpeech) {
             silenceMs += blockMs
-            val totalMs = voicedMs + silenceMs
             when {
                 // 停顿够了且说了足够多 → 成句
                 silenceMs >= END_SILENCE_MS && voicedMs >= MIN_SPEECH_MS -> emit()
@@ -54,9 +55,9 @@ class AudioSegmenter(
                 // 正常词间停顿，继续攒
                 else -> Unit
             }
-            // 超长强切
-            if (inSpeech && totalMs >= MAX_SEGMENT_MS) emit()
         }
+        // Count actual samples, including pauses and uninterrupted speech.
+        if (inSpeech && buffer.size().toLong() * 1000 >= sampleRate * 2L * limitMs) emit()
     }
 
     /** 强制吐出当前缓冲（结束时调用，避免尾句丢失） */
@@ -92,7 +93,6 @@ class AudioSegmenter(
     companion object {
         private const val END_SILENCE_MS = 700f      // 静音多久算句尾
         private const val MIN_SPEECH_MS = 400f       // 比这短的语音当噪声
-        private const val MAX_SEGMENT_MS = 15_000f   // 单句最长（强切）
         private const val ABS_VOICE_THRESHOLD = 250.0 // 16bit PCM 绝对阈值（再安静也有底噪）
         private const val INITIAL_NOISE_FLOOR = 400.0
     }

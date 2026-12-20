@@ -22,13 +22,25 @@ object TranslatorFactory {
      * 外面再包一层 [FallbackTranslator]，主引擎失败自动改用备用。
      */
     fun current(useCache: Boolean = true): Translator {
+        val normal = configured(useCache)
+        if (com.hunter.screentranslator.util.Experience.routing != 1 ||
+            App.prefs.engine == TranslationEngine.HYMT_LOCAL.key ||
+            App.prefs.readiness(TranslationEngine.HYMT_LOCAL) !is EngineReadiness.Ready) return normal
+        return Adaptive(normal, build(TranslationEngine.HYMT_LOCAL, useCache)) {
+            val cm = App.instance.getSystemService(android.net.ConnectivityManager::class.java)
+            cm?.activeNetwork != null
+        }
+    }
+
+    private fun configured(useCache: Boolean): Translator {
         val engine = TranslationEngine.fromKey(App.prefs.engine)
         val primary = build(engine, useCache)
+        if (com.hunter.screentranslator.util.Experience.routing == 2) return primary
         val fbKey = App.prefs.fallbackEngine
         if (fbKey.isBlank()) return primary
         val fb = TranslationEngine.fromKey(fbKey)
         if (fb == engine || App.prefs.readiness(fb) !is EngineReadiness.Ready) return primary
-        return FallbackTranslator(primary, build(fb, useCache), fb.displayName, fb.visionCapable)
+        return FallbackTranslator(primary, build(fb, useCache), fb.displayName, App.prefs.acceptsImage(fb))
     }
 
     /** 只取主引擎，不带备用（「测试翻译」要测的就是主引擎本身） */
@@ -45,6 +57,9 @@ object TranslatorFactory {
         return bare(engine, emptyList()).first as? DictionaryLookup
     }
 
+    /** 检测时直接使用指定引擎，跳过术语、缓存与备用引擎。 */
+    fun forCheck(engine: TranslationEngine): Translator = bare(engine, emptyList()).first
+
     private fun build(engine: TranslationEngine, useCache: Boolean): Translator {
         val glossary = App.prefs.glossaryEntries()
         val built = bare(engine, glossary)
@@ -58,10 +73,23 @@ object TranslatorFactory {
         // 术语表改了，旧译文就不该再命中：把术语表指纹并进缓存作用域（没有术语表时不变）
         val fp = Glossary.fingerprint(glossary)
         val scope = engine.key + "|" + built.second + if (fp.isEmpty()) "" else "|$fp"
-        return if (useCache) CachingTranslator(withGlossary, scope) else withGlossary
+        val metered = Metered(withGlossary, engine == TranslationEngine.HYMT_LOCAL)
+        return if (useCache) CachingTranslator(metered, scope) else metered
     }
 
-    private fun bare(engine: TranslationEngine, glossary: List<Glossary.Entry>): Pair<Translator, String> {
+    fun draft(): Translator {
+        val engine = TranslationEngine.fromKey(App.prefs.engine)
+        val tone = when (com.hunter.screentranslator.util.Experience.store.getInt("tone", 0)) {
+            1 -> "使用自然简洁的聊天口吻。"
+            2 -> "使用礼貌、专业的商务口吻。"
+            else -> ""
+        }
+        val candidate = bare(engine, App.prefs.glossaryEntries(), tone).first
+        return if (tone.isNotEmpty() && (candidate is ClaudeTranslator || candidate is OpenAICompatibleTranslator))
+            Metered(candidate, false) else current(useCache = false)
+    }
+
+    private fun bare(engine: TranslationEngine, glossary: List<Glossary.Entry>, tone: String = ""): Pair<Translator, String> {
         // 第二项是「缓存作用域」的细粒度部分（端点 + 模型）。换中转、换模型、换区域后
         // 译文可能不同，不能复用老译文；同名模型挂在不同中转后端上甚至可能是两套服务。
         //
@@ -79,48 +107,48 @@ object TranslatorFactory {
             }
             TranslationEngine.DEEPSEEK -> {
                 val base = App.prefs.baseUrl.ifBlank { "https://api.deepseek.com" }
-                val m = App.prefs.model.ifBlank { "deepseek-chat" }
+                val m = App.prefs.model.ifBlank { EngineModels.DEEPSEEK }
                 OpenAICompatibleTranslator(
                     endpoint = chatEndpoint(base),
                     apiKey = App.prefs.apiKey,
                     model = m,
                     engineName = "DeepSeek",
-                    glossary = glossary
+                    glossary = glossary, tone = tone
                 ) to (hostOf(base) + "|" + m)
             }
             TranslationEngine.OPENAI -> {
                 val base = App.prefs.openaiBaseUrl.ifBlank { "https://api.openai.com/v1" }
-                val m = App.prefs.openaiModel.ifBlank { "gpt-4o-mini" }
+                val m = App.prefs.openaiModel.ifBlank { EngineModels.OPENAI }
                 OpenAICompatibleTranslator(
                     endpoint = chatEndpoint(base),
                     apiKey = App.prefs.openaiApiKey,
                     model = m,
                     engineName = "OpenAI",
-                    glossary = glossary
+                    glossary = glossary, tone = tone
                 ) to (hostOf(base) + "|" + m)
             }
             TranslationEngine.CLAUDE -> {
-                val m = App.prefs.claudeModel.ifBlank { "claude-3-5-haiku-20241022" }
-                ClaudeTranslator(glossary = glossary) to ("api.anthropic.com|" + m)
+                val m = App.prefs.claudeModel.ifBlank { EngineModels.CLAUDE }
+                ClaudeTranslator(glossary = glossary, tone = tone) to ("api.anthropic.com|" + m)
             }
             TranslationEngine.QWEN -> {
-                val m = App.prefs.qwenModel.ifBlank { "qwen-plus" }
+                val m = App.prefs.qwenModel.ifBlank { EngineModels.QWEN }
                 OpenAICompatibleTranslator(
                     endpoint = chatEndpoint("https://dashscope.aliyuncs.com/compatible-mode/v1"),
                     apiKey = App.prefs.qwenApiKey,
                     model = m,
                     engineName = "通义千问",
-                    glossary = glossary
+                    glossary = glossary, tone = tone
                 ) to ("dashscope.aliyuncs.com|" + m)
             }
             TranslationEngine.GLM -> {
-                val m = App.prefs.glmModel.ifBlank { "glm-4-flash" }
+                val m = App.prefs.glmModel.ifBlank { EngineModels.GLM }
                 OpenAICompatibleTranslator(
                     endpoint = chatEndpoint("https://open.bigmodel.cn/api/paas/v4"),
                     apiKey = App.prefs.glmApiKey,
                     model = m,
                     engineName = "智谱 GLM",
-                    glossary = glossary
+                    glossary = glossary, tone = tone
                 ) to ("open.bigmodel.cn|" + m)
             }
             TranslationEngine.DOUBAO -> {
@@ -130,7 +158,7 @@ object TranslatorFactory {
                     apiKey = App.prefs.doubaoApiKey,
                     model = m,
                     engineName = "火山豆包",
-                    glossary = glossary
+                    glossary = glossary, tone = tone
                 ) to ("ark.cn-beijing.volces.com|" + m)
             }
             TranslationEngine.GOOGLE -> GoogleTranslator() to "translation.googleapis.com"

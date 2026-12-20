@@ -64,4 +64,20 @@ class BingWebTranslatorTest {
             assertEquals(4, server.requestCount)
         }
     }
+
+    @Test fun dictionaryAndTranslationUseDifferentSourceFields() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(html))
+            server.enqueue(MockResponse().setBody("""[{"translations":[{"displayTarget":"苹果","posTag":"NOUN"}]}]"""))
+            server.enqueue(MockResponse().setBody(translation))
+            val bing = BingWebTranslator(server.url("/translator").toString(), OkHttpClient())
+            assertTrue(bing.lookup("apple", "zh", SOURCE_AUTO).getOrThrow().toPlainText().contains("苹果"))
+            bing.translate("Hello", "zh", "en").getOrThrow()
+            server.takeRequest()
+            val lookup = server.takeRequest()
+            assertEquals("/tlookupv3", lookup.requestUrl?.encodedPath)
+            assertTrue(lookup.body.readUtf8().split('&').contains("from=en"))
+            assertTrue(server.takeRequest().body.readUtf8().split('&').contains("fromLang=en"))
+        }
+    }
 }

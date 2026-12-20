@@ -21,7 +21,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.widget.addTextChangedListener
 import androidx.lifecycle.lifecycleScope
@@ -87,7 +86,7 @@ import java.io.ByteArrayOutputStream
  *   - 框选/整图模式 → 引擎支持读图就整图交给它（[TranslationEngine.visionCapable]），
  *     不支持就在本机 OCR 兜底（见 S25 的方案说明）。
  */
-class ImageTranslateActivity : AppCompatActivity() {
+class ImageTranslateActivity : ThemedActivity() {
 
     private lateinit var ivShot: ImageView
     private lateinit var lineLayer: LineLayer
@@ -189,9 +188,8 @@ class ImageTranslateActivity : AppCompatActivity() {
             }
 
             override fun onBatchDone(okCount: Int, total: Int, failed: Int) {
-                tvStatus.text = getString(R.string.image_translate_t18, okCount, total) +
-                    (if (failed > 0) getString(R.string.image_translate_t19, failed) else "") +
-                    getString(R.string.image_translate_t20)
+                tvStatus.text = getString(R.string.image_overlay_done, okCount, total,
+                    if (failed > 0) getString(R.string.image_translate_t19, failed) else "")
                 recordHistory(okCount)
             }
 
@@ -527,7 +525,7 @@ class ImageTranslateActivity : AppCompatActivity() {
         }
         translating = true
         progress.visibility = View.VISIBLE
-        tvStatus.text = "正在翻译（$label）…"
+        tvStatus.text = getString(R.string.image_translating_label, label)
 
         lifecycleScope.launch {
             // 压缩成 JPEG 再上传：PNG 截图动辄数 MB，base64 后更大，可能超出请求体上限。
@@ -542,7 +540,7 @@ class ImageTranslateActivity : AppCompatActivity() {
 
             val translator = TranslatorFactory.current()
             val engine = TranslationEngine.fromKey(App.prefs.engine)
-            val result = if (engine.visionCapable) {
+            val result = if (App.prefs.acceptsImage(engine)) {
                 translator.translateImage(bytes, "image/jpeg", App.prefs.targetLang, null, App.prefs.sourceLang)
             } else {
                 // 引擎只能翻文字 → 在本机把图上的日文认出来，再走文本翻译。
@@ -555,7 +553,7 @@ class ImageTranslateActivity : AppCompatActivity() {
                 if (src.isBlank()) {
                     Result.failure(RuntimeException("本机没认出文字（换个引擎，或框得更准些）"))
                 } else {
-                    tvStatus.text = "识别到 ${lines.size} 行，正在翻译…"
+                    tvStatus.text = getString(R.string.image_recognized_lines, lines.size)
                     translator.translate(src, App.prefs.targetLang, App.prefs.sourceLang)
                 }
             }
@@ -567,7 +565,7 @@ class ImageTranslateActivity : AppCompatActivity() {
                     lastTranslated = out
                     resultBox.visibility = View.VISIBLE
                     tvSource.visibility = View.VISIBLE
-                    tvSource.text = "（$label，已识别并翻译）"
+                    tvSource.text = getString(R.string.image_translated_label, label)
                     tvResult.text = out
                     btnSpeak.isEnabled = true
                     tvStatus.text = getString(R.string.image_translate_t09)
@@ -588,11 +586,7 @@ class ImageTranslateActivity : AppCompatActivity() {
                 },
                 onFailure = { e ->
                     tvResult.text = ""
-                    tvStatus.text = "翻译失败：${e.message}\n\n" +
-                        "常见原因：\n" +
-                        "1. 当前模型不支持图片（换 gpt-4o / claude-3-5-sonnet / qwen3.7-plus 等）\n" +
-                        "2. 走的是自定义中转，中转方未实现多模态\n" +
-                        "3. 账户额度不足或网络不通"
+                    tvStatus.text = getString(R.string.image_error_detail, e.message ?: getString(R.string.translation_unknown_error))
                 }
             )
         }
@@ -656,7 +650,7 @@ class ImageTranslateActivity : AppCompatActivity() {
         var onTapEnabled = true
 
         private val paint = android.graphics.Paint().apply {
-            color = themeColor(com.google.android.material.R.attr.colorPrimary)
+            color = themeColor(androidx.appcompat.R.attr.colorPrimary)
             style = android.graphics.Paint.Style.STROKE
             strokeWidth = dp(2).toFloat()
         }
@@ -715,6 +709,12 @@ class ImageTranslateActivity : AppCompatActivity() {
             ovEngine.translateLines(listOf(hit), single = true, scope = lifecycleScope)
         }
 
+        override fun performClick(): Boolean {
+            super.performClick()
+            if (mode == MODE_REGION) toast(getString(R.string.image_region_hint))
+            return true
+        }
+
         // ---- 框选实现 ----
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -738,13 +738,14 @@ class ImageTranslateActivity : AppCompatActivity() {
                     if (!dragging) return true
                     dragging = false
                     invalidate()
+                    if (event.actionMasked == MotionEvent.ACTION_CANCEL) return true
                     val (x1, y1) = toBitmap(minOf(startX, curX), minOf(startY, curY))
                     val (x2, y2) = toBitmap(maxOf(startX, curX), maxOf(startY, curY))
                     if (x2 - x1 >= 8 && y2 - y1 >= 8) {
                         onRegionSelected(Rect(x1, y1, x2, y2))
+                    } else {
+                        performClick()
                     }
-                    dragging = false
-                    invalidate()
                 }
             }
             return true

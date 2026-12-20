@@ -16,6 +16,7 @@
 
     <!-- 语音输入和实时屏幕翻译 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <!-- v1.11.0：拍照翻译 -->
@@ -25,7 +26,6 @@
 
     <!-- v1.7.0：保活（开机检测无障碍 + 电池优化引导） -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!--
       v1.29.0：自动恢复无障碍。普通安装拿不到这个权限，只能由用户用 adb 授予一次：
@@ -93,12 +93,14 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="${launcherName}"
         android:supportsRtl="true"
         android:theme="@style/Theme.ScreenTranslator"
         tools:targetApi="35">
 
         <!-- 主界面 -->
+        <activity android:name=".ui.CenterActivity" android:exported="false" android:label="@string/v2_center" />
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
@@ -113,7 +115,7 @@
         <service
             android:name=".service.ScreenReaderService"
             android:exported="false"
-            android:label="@string/accessibility_service_label"
+            android:label="${launcherName}"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -147,6 +149,11 @@
         </service>
 
         <!-- v1.15.0：实时屏幕翻译（常驻 MediaProjection + 视觉模型 + 原位叠层） -->
+        <service
+            android:name=".service.CaptionService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection|microphone" />
+
         <service
             android:name=".service.LiveTranslateService"
             android:exported="false"

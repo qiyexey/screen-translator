@@ -19,8 +19,8 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.AspectRatio
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -82,7 +82,7 @@ import kotlinx.coroutines.withContext
  * - 位图直接来自相机，与 MediaProjection 无关，因此没有"每次会话都要重新授权"
  *   的限制，也不需要无障碍截图能力。
  */
-class CameraTranslateActivity : AppCompatActivity() {
+class CameraTranslateActivity : ThemedActivity() {
 
     private companion object {
         const val TAG = "ScreenTranslator"
@@ -254,7 +254,7 @@ class CameraTranslateActivity : AppCompatActivity() {
         future.addListener({
             val provider = runCatching { future.get() }.getOrElse { e ->
                 Log.e(TAG, "相机启动失败: $e")
-                tvHint.text = "相机启动失败：${e.message}"
+                tvHint.text = getString(R.string.camera_start_error, e.message)
                 return@addListener
             }
             // v1.14.0：预览与拍照**锁定同一宽高比**。两者宽高比不同时，取景框裁切到的
@@ -275,8 +275,11 @@ class CameraTranslateActivity : AppCompatActivity() {
                 // 低延迟优先：拍照翻译是"对准就拍"，不需要最高画质
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
             if (pinAspectRatio) {
-                previewBuilder.setTargetAspectRatio(AspectRatio.RATIO_4_3)
-                captureBuilder.setTargetAspectRatio(AspectRatio.RATIO_4_3)
+                val selector = ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .build()
+                previewBuilder.setResolutionSelector(selector)
+                captureBuilder.setResolutionSelector(selector)
             }
             val preview = previewBuilder.build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
@@ -289,7 +292,7 @@ class CameraTranslateActivity : AppCompatActivity() {
             setStatus(HINT_LIVE)
         }.onFailure { e ->
             Log.e(TAG, "相机启动失败: $e")
-            tvHint.text = "相机启动失败：${e.message}"
+            tvHint.text = getString(R.string.camera_start_error, e.message)
         }.isSuccess
 
     /**
@@ -479,7 +482,7 @@ class CameraTranslateActivity : AppCompatActivity() {
                 onSuccess = { out ->
                     lastTranslated = out
                     tvResult.text = out
-                    tvStatus.text = "整段翻译完成（端侧识别 + $engineKey）"
+                    tvStatus.text = getString(R.string.camera_engine_done, engineKey)
                     addHistory(text, out, "📷 拍照翻译")
                     if (App.prefs.ttsAutoSpeak && out.isNotBlank()) {
                         Speaker.speakContent(this@CameraTranslateActivity, text, out)
@@ -487,7 +490,7 @@ class CameraTranslateActivity : AppCompatActivity() {
                 },
                 onFailure = { e ->
                     tvResult.text = ""
-                    tvStatus.text = "翻译失败：${e.message}"
+                    tvStatus.text = getString(R.string.translate_error_message, e.message ?: getString(R.string.translation_unknown_error))
                 }
             )
         }

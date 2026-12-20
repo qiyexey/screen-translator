@@ -1,10 +1,15 @@
 package com.hunter.screentranslator.ui
 
 import android.content.Intent
+import android.os.SystemClock
+import com.hunter.screentranslator.api.EngineModels
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -20,7 +25,8 @@ import com.hunter.screentranslator.api.SOURCE_AUTO
 import com.hunter.screentranslator.api.TranslationEngine
 import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.databinding.ActivityEngineSettingsBinding
-import com.hunter.screentranslator.service.OverlayService
+import com.hunter.screentranslator.databinding.PanelCloudEnginesBinding
+import com.hunter.screentranslator.databinding.PanelLocalEngineBinding
 import com.hunter.screentranslator.util.CrashLog
 import com.hunter.screentranslator.util.EdgeToEdge
 import com.hunter.screentranslator.util.HyMtModelStatus
@@ -33,16 +39,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/**
- * v1.12.0 三级页：翻译引擎 · 目标语言 · 密钥。
- *
- * 这一页承担了主页原来最肿的那张卡（890 行）。**11 家引擎的配置区仍全部保留在
- * 布局里**，但沿用原有的显隐机制一次只显示一组 —— 这样切引擎时输入框不会丢内容，
- * 也不必动态建 View。
- */
+/** 按需加载配置面板。切换时保留已经编辑的字段，只保存加载过的配置。 */
 class EngineSettingsActivity : BaseActivity() {
 
     private lateinit var b: ActivityEngineSettingsBinding
+    private lateinit var cloud: PanelCloudEnginesBinding
+    private lateinit var local: PanelLocalEngineBinding
 
     /** 线程数下拉的取值（0 = 自动）。显示文案与真实值分开，避免把"自动"塞进 Int */
     private val hyMtThreadValues = listOf(0, 2, 4, 6, 8)
@@ -51,7 +53,10 @@ class EngineSettingsActivity : BaseActivity() {
     /** 导入自备 gguf。gguf 没有标准 MIME，只能放开任意类型（MIME 用通配符） */
     private val hyMtImportLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
-    ) { uri -> uri?.let { doHyMtImport(it) } }
+    ) { uri -> uri?.let {
+        if (!::local.isInitialized) setupHyMtUi()
+        doHyMtImport(it)
+    } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,37 +65,15 @@ class EngineSettingsActivity : BaseActivity() {
         EdgeToEdge.install(this)
         b.topAppBar.setNavigationOnClickListener { finish() }
 
-        // ---- 回显所有引擎的已存配置 ----
-        b.etApiKey.setText(App.prefs.apiKey)
-        b.etBaseUrl.setText(App.prefs.baseUrl)
-        b.etModel.setText(App.prefs.model)
-        b.etGoogleKey.setText(App.prefs.googleApiKey)
-        b.etMsKey.setText(App.prefs.msApiKey)
-        b.etMsRegion.setText(App.prefs.msRegion)
-        b.etDeeplKey.setText(App.prefs.deeplApiKey)
-        b.etOpenAIKey.setText(App.prefs.openaiApiKey)
-        b.etOpenAIBaseUrl.setText(App.prefs.openaiBaseUrl)
-        b.etOpenAIModel.setText(App.prefs.openaiModel)
-        b.etClaudeKey.setText(App.prefs.claudeApiKey)
-        b.etClaudeModel.setText(App.prefs.claudeModel)
-        b.etQwenKey.setText(App.prefs.qwenApiKey)
-        b.etQwenModel.setText(App.prefs.qwenModel)
-        b.etGLMKey.setText(App.prefs.glmApiKey)
-        b.etGLMModel.setText(App.prefs.glmModel)
-        b.etDoubaoKey.setText(App.prefs.doubaoApiKey)
-        b.etDoubaoModel.setText(App.prefs.doubaoModel)
-        b.etBaiduAppId.setText(App.prefs.baiduAppId)
-        b.etBaiduKey.setText(App.prefs.baiduKey)
-        b.etCaiyunToken.setText(App.prefs.caiyunToken)
-
         // ---- 引擎下拉 ----
         val engines = TranslationEngine.entries.toList()
         b.spinnerEngine.setSimpleItems(engines.map { it.displayName }.toTypedArray())
-        val currentEngine = TranslationEngine.fromKey(App.prefs.engine)
+        val currentEngine = TranslationEngine.fromKey(savedInstanceState?.getString("selectedEngine") ?: intent.getStringExtra("engine") ?: App.prefs.engine)
         setSel(b.spinnerEngine, engines.indexOf(currentEngine))
         b.spinnerEngine.setOnItemClickListener { _, _, pos, _ ->
             applyEngineVisibility(engines[pos])
         }
+        if (savedInstanceState?.getBoolean("cloudOpened") == true) setupCloudUi()
         applyEngineVisibility(currentEngine)
 
         // ---- 源语言（v1.20.0）----
@@ -119,12 +102,13 @@ class EngineSettingsActivity : BaseActivity() {
         b.spinnerFallback.setOnItemClickListener { _, _, pos, _ -> refreshFallbackHint(fbKeys[pos]) }
         refreshFallbackHint(App.prefs.fallbackEngine)
 
-        b.tvApiKeyHelp.setOnClickListener {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com")))
-        }
-
         // ---- 只保存本页负责的字段（各子页各自保存）----
         b.btnSave.setOnClickListener {
+            if (com.hunter.screentranslator.util.Experience.routing == 2 &&
+                engines[selPos(b.spinnerEngine)] != TranslationEngine.HYMT_LOCAL) {
+                toast(getString(R.string.v2_locked))
+                return@setOnClickListener
+            }
             saveEngineConfigs()
             App.prefs.engine = engines[selPos(b.spinnerEngine)].key
             App.prefs.sourceLang = srcCodes[selPos(b.spinnerSource)]
@@ -136,13 +120,69 @@ class EngineSettingsActivity : BaseActivity() {
             toast(getString(R.string.common_t10))
         }
 
-        b.btnTestTranslate.setOnClickListener { testTranslate() }
+        b.btnTestTranslate.setOnClickListener {
+            saveEngineConfigs()
+            val selected = engines[selPos(b.spinnerEngine)]
+            val ready = App.prefs.readiness(selected)
+            if (ready is EngineReadiness.NotReady) toast(ready.reason)
+            else testEngines(listOf(selected), langCodes[selPos(b.spinnerTarget)])
+        }
+
+        b.btnCheckAll.setOnClickListener {
+            saveEngineConfigs()
+            val ready = engines.filter { App.prefs.readiness(it) is EngineReadiness.Ready }
+            val target = langCodes[selPos(b.spinnerTarget)]
+            AlertDialog.Builder(this)
+                .setTitle("检测 ${ready.size} 个翻译引擎")
+                .setMessage(ready.joinToString("、") { it.displayName } +
+                    "\n\n每个引擎将翻译同一句测试短文，不使用缓存或备用引擎。云端请求可能计费，本地模型首次加载可能较慢。")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("开始检测") { _, _ -> testEngines(ready, target) }
+                .show()
+        }
 
         // ---- v1.29.0 术语表 ----
         b.btnGlossary.setOnClickListener { startActivity(Intent(this, GlossaryActivity::class.java)) }
 
-        // ---- v1.17.0 本地大模型区 ----
-        setupHyMtUi()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("selectedEngine", TranslationEngine.entries[selPos(b.spinnerEngine)].key)
+        outState.putBoolean("cloudOpened", ::cloud.isInitialized)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun setupCloudUi() {
+        cloud = PanelCloudEnginesBinding.bind(b.cloudStub.inflate())
+        // ---- 回显所有引擎的已存配置 ----
+        cloud.etApiKey.setText(App.prefs.apiKey)
+        cloud.etBaseUrl.setText(App.prefs.baseUrl)
+        cloud.etModel.setText(App.prefs.model)
+        cloud.etGoogleKey.setText(App.prefs.googleApiKey)
+        cloud.etMsKey.setText(App.prefs.msApiKey)
+        cloud.etMsRegion.setText(App.prefs.msRegion)
+        cloud.etDeeplKey.setText(App.prefs.deeplApiKey)
+        cloud.etOpenAIKey.setText(App.prefs.openaiApiKey)
+        cloud.etOpenAIBaseUrl.setText(App.prefs.openaiBaseUrl)
+        cloud.etOpenAIModel.setText(App.prefs.openaiModel)
+        cloud.etClaudeKey.setText(App.prefs.claudeApiKey)
+        cloud.etClaudeModel.setText(App.prefs.claudeModel)
+        cloud.etQwenKey.setText(App.prefs.qwenApiKey)
+        cloud.etQwenModel.setText(App.prefs.qwenModel)
+        cloud.swQwenVision.isChecked = App.prefs.qwenVision
+        cloud.btnGlmFree.setOnClickListener { cloud.etGLMModel.setText(EngineModels.GLM_FREE) }
+        cloud.btnGlmVision.setOnClickListener { cloud.etGLMModel.setText(EngineModels.GLM) }
+        cloud.etGLMKey.setText(App.prefs.glmApiKey)
+        cloud.etGLMModel.setText(App.prefs.glmModel)
+        cloud.etDoubaoKey.setText(App.prefs.doubaoApiKey)
+        cloud.etDoubaoModel.setText(App.prefs.doubaoModel)
+        cloud.etBaiduAppId.setText(App.prefs.baiduAppId)
+        cloud.etBaiduKey.setText(App.prefs.baiduKey)
+        cloud.etCaiyunToken.setText(App.prefs.caiyunToken)
+
+        cloud.tvApiKeyHelp.setOnClickListener {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com")))
+        }
     }
 
     /** 备用引擎没配好时如实说一句，否则显示用法说明（v1.29.0） */
@@ -165,45 +205,46 @@ class EngineSettingsActivity : BaseActivity() {
     // ================= v1.17.0 本地大模型（腾讯 Hy-MT2-1.8B）=================
 
     private fun setupHyMtUi() {
-        b.spinnerHyMtQuant.setSimpleItems(HyMtQuant.entries.map { it.displayName }.toTypedArray())
-        b.spinnerHyMtSource.setSimpleItems(HyMtSource.entries.map { it.displayName }.toTypedArray())
-        b.spinnerHyMtThreads.setSimpleItems(hyMtThreadValues.map { if (it == 0) "自动（推荐）" else "$it" }.toTypedArray())
-        b.spinnerHyMtContext.setSimpleItems(hyMtContextValues.map { if (it == 2048) "2048（推荐）" else "$it" }.toTypedArray())
+        local = PanelLocalEngineBinding.bind(b.localStub.inflate())
+        local.spinnerHyMtQuant.setSimpleItems(HyMtQuant.entries.map { it.displayName }.toTypedArray())
+        local.spinnerHyMtSource.setSimpleItems(HyMtSource.entries.map { it.displayName }.toTypedArray())
+        local.spinnerHyMtThreads.setSimpleItems(hyMtThreadValues.map { if (it == 0) "自动（推荐）" else "$it" }.toTypedArray())
+        local.spinnerHyMtContext.setSimpleItems(hyMtContextValues.map { if (it == 2048) "2048（推荐）" else "$it" }.toTypedArray())
 
-        setSel(b.spinnerHyMtQuant, HyMtQuant.entries.indexOf(HyMtQuant.fromId(App.prefs.hymtQuant)).coerceAtLeast(0))
-        setSel(b.spinnerHyMtSource, HyMtSource.entries.indexOf(HyMtSource.fromId(App.prefs.hymtSource)).coerceAtLeast(0))
-        setSel(b.spinnerHyMtThreads, hyMtThreadValues.indexOf(App.prefs.hymtThreads).coerceAtLeast(0))
-        setSel(b.spinnerHyMtContext, hyMtContextValues.indexOf(App.prefs.hymtContext).coerceAtLeast(0))
+        setSel(local.spinnerHyMtQuant, HyMtQuant.entries.indexOf(HyMtQuant.fromId(App.prefs.hymtQuant)).coerceAtLeast(0))
+        setSel(local.spinnerHyMtSource, HyMtSource.entries.indexOf(HyMtSource.fromId(App.prefs.hymtSource)).coerceAtLeast(0))
+        setSel(local.spinnerHyMtThreads, hyMtThreadValues.indexOf(App.prefs.hymtThreads).coerceAtLeast(0))
+        setSel(local.spinnerHyMtContext, hyMtContextValues.indexOf(App.prefs.hymtContext).coerceAtLeast(0))
 
         // 换量化档立即落盘：下载按钮、模型状态、运行时加载都读这个值，
         // 只在「保存」时写会让用户点了下载却下到上一个档。
-        b.spinnerHyMtQuant.setOnItemClickListener { _, _, pos, _ ->
+        local.spinnerHyMtQuant.setOnItemClickListener { _, _, pos, _ ->
             App.prefs.hymtQuant = HyMtQuant.entries[pos].id
-                        refreshHyMtUi()
+            refreshHyMtUi()
         }
-        b.spinnerHyMtSource.setOnItemClickListener { _, _, pos, _ ->
+        local.spinnerHyMtSource.setOnItemClickListener { _, _, pos, _ ->
             App.prefs.hymtSource = HyMtSource.entries[pos].id
         }
-        b.spinnerHyMtThreads.setOnItemClickListener { _, _, pos, _ ->
+        local.spinnerHyMtThreads.setOnItemClickListener { _, _, pos, _ ->
             App.prefs.hymtThreads = hyMtThreadValues[pos]
         }
-        b.spinnerHyMtContext.setOnItemClickListener { _, _, pos, _ ->
+        local.spinnerHyMtContext.setOnItemClickListener { _, _, pos, _ ->
             App.prefs.hymtContext = hyMtContextValues[pos]
         }
 
-        b.btnHyMtDownload.setOnClickListener { downloadHyMt() }
-        b.btnHyMtImport.setOnClickListener { hyMtImportLauncher.launch(arrayOf("*/*")) }
-        b.btnHyMtPreload.setOnClickListener { preloadHyMt() }
-        b.btnHyMtUnload.setOnClickListener {
+        local.btnHyMtDownload.setOnClickListener { downloadHyMt() }
+        local.btnHyMtImport.setOnClickListener { hyMtImportLauncher.launch(arrayOf("*/*")) }
+        local.btnHyMtPreload.setOnClickListener { preloadHyMt() }
+        local.btnHyMtUnload.setOnClickListener {
             lifecycleScope.launch {
                 HyMtRuntime.unload()
                 toast(getString(R.string.engine_settings_t41))
                 refreshHyMtUi()
             }
         }
-        b.btnHyMtDelete.setOnClickListener { confirmDeleteHyMt() }
-        b.btnHyMtBench.setOnClickListener { runHyMtBench() }
-        b.btnHyMtCopyDiag.setOnClickListener {
+        local.btnHyMtDelete.setOnClickListener { confirmDeleteHyMt() }
+        local.btnHyMtBench.setOnClickListener { runHyMtBench() }
+        local.btnHyMtCopyDiag.setOnClickListener {
             val text = buildHyMtDiagnostics()
             val cm = getSystemService(android.content.ClipboardManager::class.java)
             cm?.setPrimaryClip(android.content.ClipData.newPlainText("屏幕翻译诊断", text))
@@ -213,8 +254,11 @@ class EngineSettingsActivity : BaseActivity() {
         // 下载在 App 级作用域里跑（退出本页不中断），所以这里的进度条要
         // 靠轮询文件状态来跟上 —— 重新进页面时也能自动接上。
         lifecycleScope.launch {
+            var wasDownloading = HyMtModelStore.activeDownload?.isActive == true
             while (isActive) {
-                if (HyMtModelStore.activeDownload?.isActive == true) refreshHyMtUi()
+                val downloading = HyMtModelStore.activeDownload?.isActive == true
+                if (wasDownloading || downloading) refreshHyMtUi()
+                wasDownloading = downloading
                 delay(1000)
             }
         }
@@ -295,13 +339,13 @@ class EngineSettingsActivity : BaseActivity() {
             "昨日の会議は中止になりました。",
             "설정에서 알림을 끌 수 있습니다.",
         )
-        b.btnHyMtBench.isEnabled = false
+        local.btnHyMtBench.isEnabled = false
         lifecycleScope.launch {
             val outs = ArrayList<String>()
             val times = ArrayList<Long>()
             val translator = TranslatorFactory.current()
             samples.forEachIndexed { i, src ->
-                b.btnHyMtBench.text = "基准中 ${i + 1}/${samples.size}…"
+                local.btnHyMtBench.text = getString(R.string.benchmark_progress, i + 1, samples.size)
                 val t0 = android.os.SystemClock.elapsedRealtime()
                 val r = translator.translate(src, App.prefs.targetLang, App.prefs.sourceLang)
                 val dt = android.os.SystemClock.elapsedRealtime() - t0
@@ -315,8 +359,8 @@ class EngineSettingsActivity : BaseActivity() {
                     outs.add("• 失败｜$src → ${r.exceptionOrNull()?.message}")
                 }
             }
-            b.btnHyMtBench.isEnabled = true
-            b.btnHyMtBench.text = getString(R.string.engine_settings_btn_hy_mt_bench)
+            local.btnHyMtBench.isEnabled = true
+            local.btnHyMtBench.text = getString(R.string.engine_settings_btn_hy_mt_bench)
 
             val warm = times.drop(1)
             val avg = if (warm.isNotEmpty()) warm.sum() / warm.size else 0
@@ -344,29 +388,29 @@ class EngineSettingsActivity : BaseActivity() {
     }
 
     private fun currentHyMtQuant(): HyMtQuant =
-        HyMtQuant.entries.getOrElse(selPos(b.spinnerHyMtQuant)) { HyMtQuant.Q4_K_M }
+        HyMtQuant.entries.getOrElse(selPos(local.spinnerHyMtQuant)) { HyMtQuant.MT3_Q4 }
 
     private fun currentHyMtSource(): HyMtSource =
-        HyMtSource.entries.getOrElse(selPos(b.spinnerHyMtSource)) { HyMtSource.MODELSCOPE }
+        HyMtSource.entries.getOrElse(selPos(local.spinnerHyMtSource)) { HyMtSource.MODELSCOPE }
 
     private fun refreshHyMtUi() {
         // 先过设备能力守卫：不支持就让整页不可操作并说明原因。
         // 让用户下完 1.13GB 再发现用不了，是这个流程里最糟的体验。
         HyMtDeviceSupport.reasonIfUnsupported?.let { why ->
-            b.tvHyMtStatus.text = "⚠️ 本机不支持本地模型：$why"
-            b.progressHyMt.visibility = View.GONE
+            local.tvHyMtStatus.text = getString(R.string.local_model_unsupported, why)
+            local.progressHyMt.visibility = View.GONE
             listOf(
-                b.btnHyMtDownload, b.btnHyMtImport, b.btnHyMtPreload,
-                b.btnHyMtUnload, b.btnHyMtDelete,
+                local.btnHyMtDownload, local.btnHyMtImport, local.btnHyMtPreload,
+                local.btnHyMtUnload, local.btnHyMtDelete,
             ).forEach { it.isEnabled = false }
             return
         }
         val q = currentHyMtQuant()
         val st = HyMtModelStore.status(q)
         val downloading = HyMtModelStore.activeDownload?.isActive == true
-        val bar = b.progressHyMt
+        val bar = local.progressHyMt
 
-        b.tvHyMtStatus.text = when (st) {
+        local.tvHyMtStatus.text = when (st) {
             is HyMtModelStatus.Ready -> buildString {
                 append("模型状态：已就绪（${fmtBytes(st.file.length())}）")
                 append("\n运行时：").append(HyMtRuntime.statusLine())
@@ -393,38 +437,55 @@ class EngineSettingsActivity : BaseActivity() {
         }
         if (st !is HyMtModelStatus.Partial) bar.visibility = View.GONE
 
-        b.btnHyMtDownload.isEnabled = !downloading
-        b.btnHyMtDownload.text = when {
+        local.btnHyMtDownload.isEnabled = !downloading
+        local.btnHyMtDownload.text = when {
             downloading -> "下载中…（可退出本页，后台继续）"
             st is HyMtModelStatus.Partial -> "继续下载（断点续传）"
             st is HyMtModelStatus.Ready -> "重新下载（会覆盖）"
             else -> "下载模型（${fmtBytes(q.sizeBytes)}）"
         }
-        b.btnHyMtImport.isEnabled = !downloading
-        b.btnHyMtPreload.isEnabled = st is HyMtModelStatus.Ready && !HyMtRuntime.isLoaded
-        b.btnHyMtUnload.isEnabled = HyMtRuntime.isLoaded
-        b.btnHyMtDelete.isEnabled = st !is HyMtModelStatus.Missing
+        local.btnHyMtImport.isEnabled = !downloading
+        local.spinnerHyMtQuant.isEnabled = !downloading
+        local.spinnerHyMtSource.isEnabled = !downloading
+        local.btnHyMtPreload.isEnabled = st is HyMtModelStatus.Ready &&
+            HyMtRuntime.loadedKeyOrNull?.substringBefore('|') != q.id
+        local.btnHyMtUnload.isEnabled = HyMtRuntime.isLoaded
+        local.btnHyMtDelete.isEnabled = !downloading && st !is HyMtModelStatus.Missing
     }
 
     private fun downloadHyMt() {
         val q = currentHyMtQuant()
         val src = currentHyMtSource()
-        val free = App.appContext.filesDir.usableSpace
-        if (free in 1 until q.sizeBytes) {
-            toast("存储空间不足：需要 ${fmtBytes(q.sizeBytes)}，可用 ${fmtBytes(free)}")
-            return
+        local.btnHyMtDownload.isEnabled = false
+        lifecycleScope.launch {
+            val remaining = q.sizeBytes - ((HyMtModelStore.status(q) as? HyMtModelStatus.Partial)?.bytes ?: 0L)
+            val free = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val storage = getSystemService(android.os.storage.StorageManager::class.java)
+                runCatching { storage.getAllocatableBytes(storage.getUuidForPath(filesDir)) }.getOrNull()
+            }
+            if (currentHyMtQuant() != q || HyMtModelStore.activeDownload?.isActive == true) {
+                refreshHyMtUi()
+            } else if (free != null && free < remaining) {
+                toast("存储空间不足：还需 ${fmtBytes(remaining)}，可用 ${fmtBytes(free)}")
+                refreshHyMtUi()
+            } else {
+                startModelDownload(q, src)
+            }
         }
+    }
+
+    private fun startModelDownload(q: HyMtQuant, src: HyMtSource) {
         HyMtModelStore.startDownload(q, src, HyMtProgress { phase, done, total ->
             runOnUiThread {
-                b.progressHyMt.visibility = View.VISIBLE
+                local.progressHyMt.visibility = View.VISIBLE
                 if (phase == HyMtProgress.Phase.VERIFYING) {
-                    b.progressHyMt.isIndeterminate = true
-                    b.tvHyMtStatus.text = getString(R.string.engine_settings_t39)
+                    local.progressHyMt.isIndeterminate = true
+                    local.tvHyMtStatus.text = getString(R.string.engine_settings_t39)
                 } else {
-                    b.progressHyMt.isIndeterminate = false
-                    b.progressHyMt.progress = if (total > 0) (done * 100 / total).toInt() else 0
-                    b.tvHyMtStatus.text =
-                        "下载中 ${fmtBytes(done)} / ${fmtBytes(total)}（${done * 100 / total.coerceAtLeast(1)}%）"
+                    local.progressHyMt.isIndeterminate = false
+                    local.progressHyMt.progress = if (total > 0) (done * 100 / total).toInt() else 0
+                    local.tvHyMtStatus.text =
+                        getString(R.string.model_download_progress, fmtBytes(done), fmtBytes(total), done * 100 / total.coerceAtLeast(1))
                 }
             }
         }).invokeOnCompletion {
@@ -432,7 +493,7 @@ class EngineSettingsActivity : BaseActivity() {
             // 这里拿不到异常。成功与否只能回查文件状态 —— 否则下载失败也会弹
             // "模型已就绪"，用户点测试翻译才发现模型根本不在。
             runOnUiThread {
-                b.progressHyMt.isIndeterminate = false
+                local.progressHyMt.isIndeterminate = false
                 val ok = HyMtModelStore.status(q) is HyMtModelStatus.Ready
                 refreshHyMtUi()
                 toast(
@@ -479,8 +540,8 @@ class EngineSettingsActivity : BaseActivity() {
     }
 
     private fun preloadHyMt() {
-        b.btnHyMtPreload.isEnabled = false
-        b.tvHyMtStatus.text = getString(R.string.engine_settings_t43)
+        local.btnHyMtPreload.isEnabled = false
+        local.tvHyMtStatus.text = getString(R.string.engine_settings_t43)
         lifecycleScope.launch {
             val r = HyMtRuntime.preload()
             r.fold(
@@ -509,8 +570,8 @@ class EngineSettingsActivity : BaseActivity() {
     }
 
     private fun fmtBytes(b: Long): String = when {
-        b >= 1L shl 30 -> String.format("%.2f GB", b / 1073741824.0)
-        b >= 1L shl 20 -> String.format("%.0f MB", b / 1048576.0)
+        b >= 1L shl 30 -> String.format(java.util.Locale.getDefault(), "%.2f GB", b / 1073741824.0)
+        b >= 1L shl 20 -> String.format(java.util.Locale.getDefault(), "%.0f MB", b / 1048576.0)
         else -> "${b / 1024} KB"
     }
 
@@ -519,19 +580,25 @@ class EngineSettingsActivity : BaseActivity() {
     private fun applyEngineVisibility(engine: TranslationEngine) {
         val v = View.VISIBLE
         val g = View.GONE
-        b.layoutDeepSeek.visibility = if (engine == TranslationEngine.DEEPSEEK) v else g
-        b.layoutOpenAI.visibility = if (engine == TranslationEngine.OPENAI) v else g
-        b.layoutClaude.visibility = if (engine == TranslationEngine.CLAUDE) v else g
-        b.layoutQwen.visibility = if (engine == TranslationEngine.QWEN) v else g
-        b.layoutGLM.visibility = if (engine == TranslationEngine.GLM) v else g
-        b.layoutDoubao.visibility = if (engine == TranslationEngine.DOUBAO) v else g
-        b.layoutGoogle.visibility = if (engine == TranslationEngine.GOOGLE) v else g
-        b.layoutMicrosoft.visibility = if (engine == TranslationEngine.MICROSOFT) v else g
-        b.layoutDeepl.visibility = if (engine == TranslationEngine.DEEPL) v else g
-        b.layoutBaidu.visibility = if (engine == TranslationEngine.BAIDU) v else g
-        b.layoutCaiyun.visibility = if (engine == TranslationEngine.CAIYUN) v else g
+        val useCloud = engine != TranslationEngine.BING_WEB && engine != TranslationEngine.HYMT_LOCAL
+        if (useCloud && !::cloud.isInitialized) setupCloudUi()
+        if (engine == TranslationEngine.HYMT_LOCAL && !::local.isInitialized) setupHyMtUi()
+        if (::cloud.isInitialized) {
+            cloud.root.visibility = if (useCloud) v else g
+            cloud.layoutDeepSeek.visibility = if (engine == TranslationEngine.DEEPSEEK) v else g
+            cloud.layoutOpenAI.visibility = if (engine == TranslationEngine.OPENAI) v else g
+            cloud.layoutClaude.visibility = if (engine == TranslationEngine.CLAUDE) v else g
+            cloud.layoutQwen.visibility = if (engine == TranslationEngine.QWEN) v else g
+            cloud.layoutGLM.visibility = if (engine == TranslationEngine.GLM) v else g
+            cloud.layoutDoubao.visibility = if (engine == TranslationEngine.DOUBAO) v else g
+            cloud.layoutGoogle.visibility = if (engine == TranslationEngine.GOOGLE) v else g
+            cloud.layoutMicrosoft.visibility = if (engine == TranslationEngine.MICROSOFT) v else g
+            cloud.layoutDeepl.visibility = if (engine == TranslationEngine.DEEPL) v else g
+            cloud.layoutBaidu.visibility = if (engine == TranslationEngine.BAIDU) v else g
+            cloud.layoutCaiyun.visibility = if (engine == TranslationEngine.CAIYUN) v else g
+        }
         b.layoutBingWeb.visibility = if (engine == TranslationEngine.BING_WEB) v else g
-        b.layoutHyMtLocal.visibility = if (engine == TranslationEngine.HYMT_LOCAL) v else g
+        if (::local.isInitialized) local.root.visibility = if (engine == TranslationEngine.HYMT_LOCAL) v else g
         // v1.22.0：必应网页的"免费 / 仅文字 / 随时可能失效"三段说明原本写在
         // displayName 里，把下拉框和首页胶囊撑爆了；现在名字只写「必应网页版」，
         // 这三段改由说明行承载 —— 它独占一行、宽度不受限，能写完整句子。
@@ -547,118 +614,82 @@ class EngineSettingsActivity : BaseActivity() {
      * 避免某一页的保存把别的页正在编辑的内容一起覆盖掉。
      */
     private fun saveEngineConfigs() {
-        App.prefs.apiKey = b.etApiKey.text.toString().trim()
-        App.prefs.baseUrl = b.etBaseUrl.text.toString().trim()
-            .ifBlank { "https://api.deepseek.com" }
-        App.prefs.model = b.etModel.text.toString().trim()
-            .ifBlank { "deepseek-chat" }
-        App.prefs.googleApiKey = b.etGoogleKey.text.toString().trim()
-        App.prefs.msApiKey = b.etMsKey.text.toString().trim()
-        App.prefs.msRegion = b.etMsRegion.text.toString().trim()
-        App.prefs.deeplApiKey = b.etDeeplKey.text.toString().trim()
-        App.prefs.openaiApiKey = b.etOpenAIKey.text.toString().trim()
-        App.prefs.openaiBaseUrl = b.etOpenAIBaseUrl.text.toString().trim()
-            .ifBlank { "https://api.openai.com/v1" }
-        App.prefs.openaiModel = b.etOpenAIModel.text.toString().trim()
-            .ifBlank { "gpt-4o-mini" }
-        App.prefs.claudeApiKey = b.etClaudeKey.text.toString().trim()
-        App.prefs.claudeModel = b.etClaudeModel.text.toString().trim()
-            .ifBlank { "claude-3-5-haiku-20241022" }
-        App.prefs.qwenApiKey = b.etQwenKey.text.toString().trim()
-        App.prefs.qwenModel = b.etQwenModel.text.toString().trim()
-            .ifBlank { "qwen-plus" }
-        App.prefs.glmApiKey = b.etGLMKey.text.toString().trim()
-        App.prefs.glmModel = b.etGLMModel.text.toString().trim()
-            .ifBlank { "glm-4-flash" }
-        App.prefs.doubaoApiKey = b.etDoubaoKey.text.toString().trim()
-        App.prefs.doubaoModel = b.etDoubaoModel.text.toString().trim()
-        App.prefs.baiduAppId = b.etBaiduAppId.text.toString().trim()
-        App.prefs.baiduKey = b.etBaiduKey.text.toString().trim()
-        App.prefs.caiyunToken = b.etCaiyunToken.text.toString().trim()
-        // v1.17.0 本地模型：这些值在 spinner 切换时已即时落盘（下载/加载都依赖它们），
-        // 这里再写一次是为了让「保存」按钮的语义保持一致（本页的所有字段都随保存落盘）。
-        App.prefs.hymtQuant = currentHyMtQuant().id
-        App.prefs.hymtSource = currentHyMtSource().id
-        App.prefs.hymtThreads = hyMtThreadValues.getOrElse(selPos(b.spinnerHyMtThreads)) { 0 }
-        App.prefs.hymtContext = hyMtContextValues.getOrElse(selPos(b.spinnerHyMtContext)) { 2048 }
+        if (::cloud.isInitialized) {
+            App.prefs.apiKey = cloud.etApiKey.text.toString().trim()
+            App.prefs.baseUrl = cloud.etBaseUrl.text.toString().trim()
+                .ifBlank { "https://api.deepseek.com" }
+            App.prefs.model = cloud.etModel.text.toString().trim()
+                .ifBlank { EngineModels.DEEPSEEK }
+            App.prefs.googleApiKey = cloud.etGoogleKey.text.toString().trim()
+            App.prefs.msApiKey = cloud.etMsKey.text.toString().trim()
+            App.prefs.msRegion = cloud.etMsRegion.text.toString().trim()
+            App.prefs.deeplApiKey = cloud.etDeeplKey.text.toString().trim()
+            App.prefs.openaiApiKey = cloud.etOpenAIKey.text.toString().trim()
+            App.prefs.openaiBaseUrl = cloud.etOpenAIBaseUrl.text.toString().trim()
+                .ifBlank { "https://api.openai.com/v1" }
+            App.prefs.openaiModel = cloud.etOpenAIModel.text.toString().trim()
+                .ifBlank { EngineModels.OPENAI }
+            App.prefs.claudeApiKey = cloud.etClaudeKey.text.toString().trim()
+            App.prefs.claudeModel = cloud.etClaudeModel.text.toString().trim()
+                .ifBlank { EngineModels.CLAUDE }
+            App.prefs.qwenApiKey = cloud.etQwenKey.text.toString().trim()
+            App.prefs.qwenVision = cloud.swQwenVision.isChecked
+            App.prefs.qwenModel = cloud.etQwenModel.text.toString().trim()
+                .ifBlank { EngineModels.QWEN }
+            App.prefs.glmApiKey = cloud.etGLMKey.text.toString().trim()
+            App.prefs.glmModel = cloud.etGLMModel.text.toString().trim()
+                .ifBlank { EngineModels.GLM }
+            App.prefs.doubaoApiKey = cloud.etDoubaoKey.text.toString().trim()
+            App.prefs.doubaoModel = cloud.etDoubaoModel.text.toString().trim()
+            App.prefs.baiduAppId = cloud.etBaiduAppId.text.toString().trim()
+            App.prefs.baiduKey = cloud.etBaiduKey.text.toString().trim()
+            App.prefs.caiyunToken = cloud.etCaiyunToken.text.toString().trim()
+        }
+        // 本地模型下拉框在切换时已写入偏好。
     }
 
-    /** 真实调用一次当前引擎的 API 验证配置 */
-    private fun testTranslate() {
-        // 先落盘当前输入框内容（含所有引擎），否则测的是旧 Key
-        saveEngineConfigs()
-
-        val engine = TranslationEngine.fromKey(App.prefs.engine)
-        val engineName = engine.displayName
-        val readiness = App.prefs.readiness(engine)
-        if (readiness is com.hunter.screentranslator.api.EngineReadiness.NotReady) {
-            toast(readiness.reason)
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-            toast(getString(R.string.engine_settings_t47))
-        }
-
-        b.btnTestTranslate.isEnabled = false
-        b.btnTestTranslate.text = getString(R.string.engine_settings_t45)
-
-        lifecycleScope.launch {
-            val startedAt = System.currentTimeMillis()
-            // v1.20.0：这句测试文案是英文，所以源语言**刻意传 auto 而不是 App.prefs.sourceLang**。
-            // 用户若把源语言设成"日语"，用它去测英文样例会得到一个明显错误的结果，
-            // 从而误判"这个引擎坏了"。测试翻译的目的是验证密钥/网络连通性，
-            // 就该用与源语言无关的固定输入。
-            // v1.29.0：测的是主引擎本身，不能让备用引擎"代答"把主引擎的故障掩盖掉
-            val result = TranslatorFactory.primaryOnly(useCache = false).translate(
-                "Hello! This is a translation test.",
-                App.prefs.targetLang,
-                SOURCE_AUTO
-            )
-            b.btnTestTranslate.isEnabled = true
-            b.btnTestTranslate.text = getString(R.string.engine_settings_btn_test_translate)
-
-            result.fold(
-                onSuccess = { translated ->
-                    OverlayService.update("Hello! This is a translation test.", translated)
-                    // 本地引擎没有"密钥/网络"，有意义的是耗时；云端引擎保持原文案
-                    val extra = if (engine == TranslationEngine.HYMT_LOCAL) {
-                        HyMtRuntime.lastLatencySummary()?.let { "$it\n（首次翻译包含模型加载时间）" }
-                            ?: "本地推理完成。"
-                    } else if (engine == TranslationEngine.BING_WEB) {
-                        "必应网页端可访问，本次没有使用缓存。"
-                    } else {
-                        "密钥和网络均正常。"
+    private fun testEngines(engines: List<TranslationEngine>, target: String) {
+        val sample = if (target == "en") "早上好，今天天气怎么样？" else "Good morning, how is the weather today?"
+        val progress = AlertDialog.Builder(this)
+            .setTitle("正在检测翻译引擎")
+            .setMessage("准备中…")
+            .setNegativeButton("停止", null)
+            .show()
+        val job = lifecycleScope.launch {
+            val slots = Semaphore(3)
+            val rows = linkedMapOf<TranslationEngine, String>()
+            val results = engines.map { engine ->
+                async {
+                    slots.withPermit {
+                        val start = SystemClock.elapsedRealtime()
+                        val result = try {
+                            val text = TranslatorFactory.forCheck(engine).translate(sample, target, SOURCE_AUTO).getOrThrow()
+                            check(text.isNotBlank()) { "返回空译文" }
+                            if (text.trim() == sample) "返回原文，请核对模型和语言" else "✓ ${text.trim().take(160)}"
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            "✗ " + when (e) {
+                                is java.io.InterruptedIOException -> "请求超时，请检查网络或稍后重试"
+                                is java.net.UnknownHostException -> "无法解析地址，请检查网络与服务地址"
+                                else -> e.message?.take(180) ?: e.javaClass.simpleName
+                            }
+                        }
+                        val ms = SystemClock.elapsedRealtime() - start
+                        if (isActive && progress.isShowing) {
+                            rows[engine] = "${engine.displayName} · ${ms} ms\n$result"
+                            progress.setMessage(rows.values.joinToString("\n\n"))
+                            progress.setTitle("已检测 ${rows.size}/${engines.size}")
+                        }
                     }
-                    AlertDialog.Builder(this@EngineSettingsActivity)
-                        .setTitle("✅ 测试成功（$engineName）")
-                        .setMessage("翻译结果：$translated\n\n$extra")
-                        .setPositiveButton("好的", null)
-                        .show()
-                },
-                onFailure = { e ->
-                    val elapsedSec = (System.currentTimeMillis() - startedAt) / 1000
-                    // OkHttp 的超时只报 "timeout"，用户分不清是连不上还是服务端太慢
-                    val isTimeout = e is java.io.InterruptedIOException
-                    val guidance = if (isTimeout) {
-                        "请求等了 ${elapsedSec} 秒没有拿到响应。\n" +
-                            "1. 服务端繁忙或模型响应慢：稍后再试\n" +
-                            "2. 网络不稳：切换 Wi-Fi/移动数据后重试\n" +
-                            "3. 若用了代理/中转，检查 Base URL 能否从手机访问"
-                    } else if (engine == TranslationEngine.BING_WEB) {
-                        "必应网页版无需密钥。请检查网络连接；若持续失败，网页接口可能已变更。"
-                    } else {
-                        "请检查：\n1. 密钥是否正确\n2. 账户额度/余额\n3. 手机能否访问该服务"
-                    }
-                    AlertDialog.Builder(this@EngineSettingsActivity)
-                        .setTitle("❌ 测试失败（$engineName）")
-                        .setMessage(
-                            (if (isTimeout) "请求超时（${e.message}）" else "${e.message}") +
-                                "\n\n$guidance"
-                        )
-                        .setPositiveButton("好的", null)
-                        .show()
                 }
-            )
+            }
+            results.awaitAll()
+            if (isActive && progress.isShowing) {
+                progress.setTitle("检测完成 · ${rows.size} 个引擎")
+                progress.getButton(AlertDialog.BUTTON_NEGATIVE).text = "关闭"
+            }
         }
+        progress.setOnDismissListener { job.cancel() }
     }
 }
