@@ -64,7 +64,8 @@
 # ---------------------------------------------------------------------------
 -keep class * extends android.app.Activity { <init>(); }
 -keep class * extends android.app.Service { <init>(); }
--keep class * extends android.content.BroadcastReceiver { <init>(); }
+# 清单中的接收器由系统实例化。动态注册的锁屏接收器由代码直接创建，可正常混淆。
+-keep class com.hunter.screentranslator.receiver.BootReceiver { <init>(); }
 -keep class * extends android.app.Application { <init>(); }
 
 # ---------------------------------------------------------------------------
