@@ -60,6 +60,18 @@
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_tone_note"
                     android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
                     android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/smartLayout" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:minHeight="52dp" android:text="@string/reading_layout" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/reading_layout_help" android:textSize="13sp" android:lineSpacingExtra="3dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/contextual" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:minHeight="52dp" android:text="@string/reading_context" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/reading_context_help" android:textSize="13sp" android:lineSpacingExtra="3dp"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
                 <com.google.android.material.materialswitch.MaterialSwitch android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:id="@+id/shortcuts" android:text="@string/v2_shortcut" android:minHeight="52dp" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_shortcut_help"

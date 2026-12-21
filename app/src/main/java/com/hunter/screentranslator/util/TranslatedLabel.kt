@@ -56,13 +56,14 @@ internal class TranslatedLabel(
     centered: Boolean = false,
     private val button: Boolean = false,
     fill: Bitmap? = null,
-    source: SourceType? = null
+    source: SourceType? = null,
+    private val role: ReadingRole = ReadingRole.NORMAL
 ) : AppCompatTextView(context) {
     constructor(context: Context) : this(context, "", OverlayInk.fallback, 16)
 
     private val density = resources.displayMetrics.density
     private val minPx = minOf(9 * density, sourceHeight * 0.65f).roundToInt().coerceAtLeast(1)
-    private val maxPx = minOf(source?.size?.toFloat() ?: (sourceHeight * 0.80f), density * if (button) 18 else 28)
+    private val maxPx = minOf(source?.size?.toFloat() ?: (sourceHeight * 0.80f), density * when { button -> 18; role == ReadingRole.HEADING -> 34; role == ReadingRole.MESSAGE -> 21; else -> 28 })
         .roundToInt().coerceAtLeast(minPx + 1)
 
     init {
@@ -74,10 +75,16 @@ internal class TranslatedLabel(
             setLineSpacing(0f, source.spacing)
             if (!centered && !button) setPaddingRelative(source.inset, 0, 0, 0)
         }
-        if (source?.bold == true) typeface = Typeface.DEFAULT_BOLD
+        if (role == ReadingRole.BODY && source == null && sourceHeight > 42 * density) setLineSpacing(0f, 1.08f)
+        if (role == ReadingRole.MESSAGE && !centered && !button && (source?.inset ?: 0) == 0) {
+            val inset = minOf((3 * density).roundToInt(), sourceHeight / 10)
+            setPaddingRelative(inset, 0, inset, 0)
+        }
+        if (role == ReadingRole.HEADING || source?.bold == true) typeface = Typeface.DEFAULT_BOLD
         else if (button) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         if (android.os.Build.VERSION.SDK_INT >= 29) {
-            breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
+            breakStrategy = if (role == ReadingRole.BODY) android.graphics.text.LineBreaker.BREAK_STRATEGY_HIGH_QUALITY
+                else android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
         }
         ellipsize = TextUtils.TruncateAt.END
         applyInk(ink, fill)
@@ -110,7 +117,12 @@ internal class TranslatedLabel(
     }
 
     fun fit(heightPx: Int, lines: Int = Int.MAX_VALUE) {
-        maxLines = (heightPx / (minPx * 1.15f)).toInt().coerceIn(1, lines)
+        val limit = when (role) {
+            ReadingRole.BUTTON -> 1
+            ReadingRole.HEADING -> 2
+            else -> lines
+        }
+        maxLines = (heightPx / (minPx * 1.15f)).toInt().coerceIn(1, minOf(lines, limit))
         TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, minPx, maxPx, 1, TypedValue.COMPLEX_UNIT_PX)
     }
 

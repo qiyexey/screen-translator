@@ -29,6 +29,8 @@ import com.hunter.screentranslator.util.blankRight
 import com.hunter.screentranslator.util.RegionText
 import com.hunter.screentranslator.util.ReadingMotion
 import com.hunter.screentranslator.util.ReadingProbe
+import com.hunter.screentranslator.util.ReadingRole
+import com.hunter.screentranslator.api.Translator
 import com.hunter.screentranslator.util.sourceType
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -193,23 +195,25 @@ internal class OcrReadingSession(
                         val from = prior[label] ?: continue
                         val old = cover.retainedLine(from) ?: continue
                         val updated = page.lines[index]
-                        if (old.box == updated.box && old.source == updated.source &&
+                        if (old.translationKey == updated.translationKey && old.role == updated.role &&
+                            old.box == updated.box && old.source == updated.source &&
                             old.extra == updated.extra && old.centered == updated.centered &&
                             old.ink.similar(updated.ink)) matches[index] = from
                     }
                     val missing = page.labels.indices.filterNot { matches.containsKey(it) }
                     val translated = linkedMapOf<Int, String>()
                     if (missing.isNotEmpty()) {
-                        val translator = TranslatorFactory.current()
+                        val translators = mutableMapOf<ReadingRole, Translator>()
                         val src = App.prefs.sourceLang
                         val dst = App.prefs.targetLang
                         val valid = coroutineScope {
                             val request = async {
-                                ImmersivePage.translate(missing.map { page.labels[it] }, cache, { text ->
+                                page.presentation.plan.render(missing, cache, { role, text ->
+                                    val translator = translators.getOrPut(role) { TranslatorFactory.reading(role) }
                                     coroutineContext.ensureActive()
                                     check(unlocked())
                                     withContext(Dispatchers.IO) { translator.translate(text, dst, sourceLang = src) }
-                                }) { index, value -> translated[missing[index]] = value }
+                                }) { index, value -> translated[index] = value }
                             }
                             while (!request.isCompleted) {
                                 delay(85)
@@ -265,7 +269,9 @@ internal class OcrReadingSession(
         }
     }
 
-    private data class Page(val labels: List<RegionText>, val lines: List<RegionCoverView.Line>)
+    private data class Page(val labels: List<RegionText>, val presentation: ReadingPresentation) {
+        val lines get() = presentation.lines
+    }
 
     private suspend fun readPage(previous: Page?): Page? {
         val w = cover.width
@@ -323,7 +329,7 @@ internal class OcrReadingSession(
                     } else null
                     RegionCoverView.Line(box, ink, centered = centered, fill = fill, extra = extra, source = source)
                 }
-                Page(labels, lines)
+                Page(labels, ReadingPresentation(labels, lines, w, App.prefs.targetLang, ocr = true))
             }
         } finally {
             frame.recycle()

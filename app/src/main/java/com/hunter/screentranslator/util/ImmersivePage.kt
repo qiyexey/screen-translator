@@ -52,6 +52,7 @@ internal object ImmersivePage {
     suspend fun translate(
         page: List<RegionText>, cache: MutableMap<String, String>,
         request: suspend (String) -> Result<String>,
+        keyAt: (Int) -> String = { page[it].text },
         paint: (Int, String) -> Unit
     ) {
         val missing = linkedMapOf<String, MutableList<Int>>()
@@ -59,7 +60,7 @@ internal object ImmersivePage {
             if (value != page[index].text) paint(index, value)
         }
         for ((i, line) in page.withIndex()) {
-            val hit = cache[line.text]
+            val hit = cache[keyAt(i)]
             if (hit != null) show(i, hit)
             else missing.getOrPut(line.text) { mutableListOf() }.add(i)
         }
@@ -69,8 +70,10 @@ internal object ImmersivePage {
                 coroutineContext.ensureActive()
                 val key = batch[i]
                 if (cache.size >= 256) cache.remove(cache.keys.first())
-                cache[key] = value
-                missing.getValue(key).forEach { show(it, value) }
+                missing.getValue(key).forEach {
+                    cache[keyAt(it)] = value
+                    show(it, value)
+                }
             }
         }
     }

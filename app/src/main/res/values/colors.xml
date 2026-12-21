@@ -32,4 +32,5 @@
     <color name="md_outline_variant">#DBE6E3</color>
     <color name="md_success">#006A59</color>
     <color name="md_warning">#94511D</color>
+    <color name="launcher_backdrop">#197665</color>
 </resources>

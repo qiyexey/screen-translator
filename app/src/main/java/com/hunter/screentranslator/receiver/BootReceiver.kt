@@ -60,7 +60,7 @@ class BootReceiver : BroadcastReceiver() {
 
         val notif = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("屏幕翻译需要重新开启无障碍服务")
+            .setContentTitle("译境需要重新开启无障碍服务")
             .setContentText("系统重启后无障碍被关闭了，点这里一键前往开启")
             .setContentIntent(openAccessibility)
             .addAction(0, "打开电池优化设置", openBattery)

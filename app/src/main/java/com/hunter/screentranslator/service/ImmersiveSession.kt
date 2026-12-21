@@ -13,6 +13,10 @@ import com.hunter.screentranslator.R
 import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.overlay.RegionCoverView
 import com.hunter.screentranslator.util.ImmersivePage
+import com.hunter.screentranslator.util.Experience
+import com.hunter.screentranslator.util.Scene
+import com.hunter.screentranslator.util.ReadingRole
+import com.hunter.screentranslator.api.Translator
 import com.hunter.screentranslator.util.RegionText
 import com.hunter.screentranslator.util.inkAt
 import com.hunter.screentranslator.util.sourceType
@@ -54,7 +58,8 @@ internal class ImmersiveSession(
     private val target get() = com.hunter.screentranslator.util.Experience.rule(owner).target.ifBlank { App.prefs.targetLang }
     val active get() = owner != null
 
-    private data class Page(val window: Int, val labels: List<RegionText>, val buttons: Set<RegionText>) {
+    private data class Page(val window: Int, val labels: List<RegionText>, val buttons: Set<RegionText>,
+                            val headings: Set<RegionText>) {
         // Handles are valid only within this page. They do not participate in layout equality.
         val handles = mutableMapOf<RegionText, AccessibilityNodeInfo>()
     }
@@ -178,6 +183,7 @@ internal class ImmersiveSession(
         val rows = mutableListOf<RegionText>()
         val handles = mutableMapOf<RegionText, AccessibilityNodeInfo>()
         val buttons = mutableSetOf<RegionText>()
+        val headings = mutableSetOf<RegionText>()
         for ((label, node) in page.handles) {
             coroutineContext.ensureActive()
             if (!node.refresh() || !node.isVisibleToUser) continue
@@ -189,8 +195,9 @@ internal class ImmersiveSession(
             rows.add(next)
             handles[next] = node
             if (label in page.buttons) buttons.add(next)
+            if (label in page.headings) headings.add(next)
         }
-        return Page(page.window, rows, buttons).also { it.handles.putAll(handles) }
+        return Page(page.window, rows, buttons, headings).also { it.handles.putAll(handles) }
     }
 
     private fun followScroll() {
@@ -304,6 +311,7 @@ internal class ImmersiveSession(
         val nodes = mutableListOf<RegionText>()
         val handles = mutableMapOf<RegionText, AccessibilityNodeInfo>()
         val buttons = mutableSetOf<RegionText>()
+        val headings = mutableSetOf<RegionText>()
         val inputs = mutableListOf<Rect>()
         var sensitive = false
         var visited = 0
@@ -326,6 +334,7 @@ internal class ImmersiveSession(
                 nodes.add(line)
                 handles[line] = node
                 if (node.className?.toString()?.endsWith("Button") == true) buttons.add(line)
+                if (Build.VERSION.SDK_INT >= 28 && node.isHeading) headings.add(line)
             }
             for (i in 0 until node.childCount) {
                 if (sensitive || visited >= 1200) break
@@ -336,7 +345,7 @@ internal class ImmersiveSession(
         if (sensitive) return null
         val safe = nodes.filter { n -> inputs.none { Rect.intersects(it, n.bounds()) } }
         val labels = ImmersivePage.select(safe, width, height, target, App.prefs.skipSameLanguage)
-        return Page(root.windowId, labels, buttons.intersect(labels.toSet())).also { page ->
+        return Page(root.windowId, labels, buttons.intersect(labels.toSet()), headings.intersect(labels.toSet())).also { page ->
             for (label in labels) handles[label]?.let { page.handles[label] = it }
         }
     }
@@ -352,14 +361,14 @@ internal class ImmersiveSession(
     private suspend fun draw(page: Page, view: RegionCoverView) {
         try {
             val retained = page.labels.indices.map { view.retainedLine(it) }
-            if (retained.all { it != null }) return
+            val needsSample = retained.any { it == null }
             // Sample colors locally after the previous frame has disappeared. Never upload screenshots.
-            if (Build.VERSION.SDK_INT >= 30) {
+            if (needsSample && Build.VERSION.SDK_INT >= 30) {
                 val elapsed = android.os.SystemClock.elapsedRealtime() - lastCaptureAt
                 if (elapsed < 400L) delay(400L - elapsed)
             }
             if (!stillHere(page)) return
-            val shot = if (Build.VERSION.SDK_INT >= 30) {
+            val shot = if (needsSample && Build.VERSION.SDK_INT >= 30) {
                 lastCaptureAt = android.os.SystemClock.elapsedRealtime()
                 capture()
             } else null
@@ -378,19 +387,31 @@ internal class ImmersiveSession(
             }
             coroutineContext.ensureActive()
             if (!stillHere(page)) return
-            view.updateLines(lines)
-            val translator = TranslatorFactory.current()
             val src = App.prefs.sourceLang
             val dst = target
-            val missing = page.labels.indices.filter { retained[it] == null }
-            ImmersivePage.translate(missing.map { page.labels[it] }, cache, { text ->
+            val presentation = ReadingPresentation(page.labels, lines, view.width, dst,
+                page.buttons, page.headings, Experience.rule(owner).scene == Scene.CHAT)
+            val missing = page.labels.indices.filter {
+                retained[it]?.translationKey != presentation.plan.keys[it] || retained[it]?.role != presentation.lines[it].role
+            }
+            if (missing.isEmpty()) return
+            // A neighbouring row can change the context of a still-visible translation.
+            // Leave it in place until its replacement is ready.
+            val replacements = mutableMapOf<Int, String>()
+            val translators = mutableMapOf<ReadingRole, Translator>()
+            presentation.plan.render(missing, cache, { role, text ->
+                val translator = translators.getOrPut(role) { TranslatorFactory.reading(role) }
                 if (!stillHere(page)) throw CancellationException()
                 val result = withContext(Dispatchers.IO) { translator.translate(text, dst, sourceLang = src) }
                 if (!stillHere(page)) throw CancellationException()
                 result
-            }) { i, value ->
-                if (current === page) view.showChip(missing[i], value)
-            }
+            }) { i, value -> replacements[i] = value }
+            coroutineContext.ensureActive()
+            if (!stillHere(page)) return
+            val keep = page.labels.indices.filterNot { it in missing }.associateWith { it }
+            view.retainRows(presentation.lines.map { it.box }, keep)
+            view.updateLines(presentation.lines)
+            replacements.forEach { (index, value) -> view.showChip(index, value) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

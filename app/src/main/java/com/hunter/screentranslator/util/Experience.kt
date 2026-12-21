@@ -23,6 +23,12 @@ internal object Experience {
     fun save(pkg: String, rule: AppRule) {
         store.edit().putString("rule.$pkg", rule.encode()).apply()
     }
+    var smartLayout: Boolean
+        get() = store.getBoolean("smartLayout", true)
+        set(value) { store.edit().putBoolean("smartLayout", value).apply() }
+    var contextual: Boolean
+        get() = store.getBoolean("contextual", true)
+        set(value) { store.edit().putBoolean("contextual", value).apply() }
     var script: Int
         get() = store.getInt("script", 0).coerceIn(0, 4)
         set(value) { store.edit().putInt("script", value).apply() }

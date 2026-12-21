@@ -156,7 +156,7 @@ class TtsSettingsActivity : BaseActivity() {
     private companion object {
         /** 试听用的各语言示例句（覆盖 LANG_DISPLAY 全部语言） */
         val TTS_SAMPLE = mapOf(
-            "zh" to "你好，这是屏幕翻译的朗读测试。",
+            "zh" to "你好，这是译境的朗读测试。",
             "en" to "Hello, this is the screen translator speech test.",
             "ja" to "こんにちは、画面翻訳の読み上げテストです。",
             "ko" to "안녕하세요, 화면 번역 읽기 테스트입니다.",

@@ -86,6 +86,10 @@ class CenterActivity : BaseActivity() {
         b.rules.setOnClickListener {
             startActivity(Intent(this, AppFilterActivity::class.java).putExtra("rules", true))
         }
+        b.smartLayout.isChecked = config.smartLayout
+        b.smartLayout.setOnCheckedChangeListener { _, enabled -> config.smartLayout = enabled }
+        b.contextual.isChecked = config.contextual
+        b.contextual.setOnCheckedChangeListener { _, enabled -> config.contextual = enabled }
         b.shortcuts.isChecked = App.prefs.ballQuickMenu && App.prefs.floatingBall
         b.shortcuts.setOnCheckedChangeListener { _, enabled ->
             App.prefs.ballQuickMenu = enabled

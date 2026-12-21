@@ -269,7 +269,7 @@ class OverlayService : Service() {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
             .createNotificationChannel(channel)
         val notif: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("屏幕翻译运行中")
+            .setContentTitle("译境运行中")
             .setContentText("悬浮窗翻译已开启")
             .setSmallIcon(android.R.drawable.ic_menu_more)
             .setOngoing(true)

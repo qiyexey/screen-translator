@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import com.hunter.screentranslator.util.OverlayInk
 import com.hunter.screentranslator.util.TranslatedLabel
 import com.hunter.screentranslator.util.SourceType
+import com.hunter.screentranslator.util.ReadingRole
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -47,7 +48,9 @@ class RegionCoverView(
         val centered: Boolean = false,
         val fill: Bitmap? = null,
         val extra: Int = 0,
-        val source: SourceType? = null
+        val source: SourceType? = null,
+        val role: ReadingRole = ReadingRole.NORMAL,
+        val translationKey: String = ""
     )
 
     val wmParams: WindowManager.LayoutParams = WindowManager.LayoutParams().apply {
@@ -204,7 +207,7 @@ class RegionCoverView(
         getLocationOnScreen(origin)
         val box = Rect(line.box).apply { offset(-origin[0], -origin[1]) }
         if (!box.intersect(0, 0, width, height) || box.height() < dp(10) || box.width() < dp(10)) return
-        val chip = TranslatedLabel(context, translated, line.ink, box.height(), line.centered, line.button, line.fill, line.source)
+        val chip = TranslatedLabel(context, translated, line.ink, box.height(), line.centered, line.button, line.fill, line.source, line.role)
         box.right += chip.extraWidth(minOf(line.extra, width - box.right), box.width())
         chip.fit(box.height())
         chips.remove(index)?.let { removeView(it) }

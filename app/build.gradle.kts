@@ -54,8 +54,8 @@ android {
         if (providers.gradleProperty("ocrBench").isPresent) {
             testInstrumentationRunner = "com.hunter.screentranslator.OcrBench"
         }
-        versionCode = 103
-        versionName = "2.2.5"
+        versionCode = 104
+        versionName = "2.3.0"
 
         ndk {
             // v1.11.0：ML Kit 的 OCR 原生库每个 ABI 各带一份，四份合计约 41MB
@@ -116,7 +116,7 @@ android {
         debug {
             if (providers.gradleProperty("previewBuild").orNull == "true") {
                 applicationIdSuffix = ".preview"
-                manifestPlaceholders["launcherName"] = "屏幕翻译 2.2 预览"
+                manifestPlaceholders["launcherName"] = "译境预览版"
             }
             // 调试包不动：不混淆、用自动生成的 debug.keystore，保持可断点调试。
             isMinifyEnabled = false

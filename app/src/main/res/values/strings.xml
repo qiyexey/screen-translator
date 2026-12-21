@@ -1,6 +1,7 @@
 <resources>
     <string name="live_translate_retry">立即重试</string>
-    <string name="app_name">屏幕翻译</string>
+    <string name="app_name">译境</string>
+    <string name="welcome_yijing">欢迎使用译境</string>
     <string name="accessibility_service_desc">读取屏幕上显示的文字内容，并发送给AI翻译引擎进行实时翻译。支持划词翻译与悬浮球定点翻译。仅在用户启用时工作。</string>
     <string name="process_text_label">🌐 翻译</string>
 
@@ -157,8 +158,8 @@
     <string name="settings_t02">检查更新、版本记录与使用引导</string>
 
     <!-- activity_about.xml -->
-    <string name="update_version">屏幕翻译 · v%1$s</string>
-    <string name="update_preview">屏幕翻译预览版 · v%1$s</string>
+    <string name="update_version">译境 · v%1$s</string>
+    <string name="update_preview">译境预览版 · v%1$s</string>
     <string name="update_hint">点按后连接 GitHub 查询最新正式版，不会自动下载。</string>
     <string name="update_check">检查更新</string>
     <string name="update_releases">查看版本记录</string>
@@ -536,7 +537,7 @@
     <string name="base_t02">已设置忽略电池优化 ✅</string>
     <string name="permission_t06">悬浮窗已启动</string>
     <string name="camera_translate_t01">整段翻译中（一次请求，带上下文）…</string>
-    <string name="camera_translate_t02">未授予相机权限。可到 系统设置 → 应用 → 屏幕翻译 → 权限 里开启</string>
+    <string name="camera_translate_t02">未授予相机权限。可到 系统设置 → 应用 → 译境 → 权限 里开启</string>
     <string name="live_translate_t22">未授权屏幕捕获，无法开始</string>
     <string name="image_translate_t05">本机识别中（不走网络）…</string>
     <string name="engine_settings_t42">模型已加载，可以开始翻译了</string>
@@ -728,7 +729,7 @@
     <string name="v2_draft_notice">确认后将草稿交给翻译引擎。云端可能计费。</string>
     <string name="v2_locked">请先在翻译中心退出「仅本地翻译」</string>
     <string name="v2_center">翻译中心</string>
-    <string name="v2_home">应用规则、聊天回复与离线设置</string>
+    <string name="v2_home">智能排版、上下文翻译与应用规则</string>
     <string name="v2_captions">实时字幕</string>
     <string name="v2_local">离线模型管理</string>
     <string name="v2_route">引擎调度</string>
@@ -847,4 +848,8 @@
     <string name="smart_ocr_optional">OCR 无需此权限</string>
     <string name="smart_permissions">OCR 悬浮窗已就绪，草稿替换仍需无障碍</string>
     <string name="smart_setup">智能 · 首次使用请设置无障碍和悬浮球</string>
+    <string name="reading_layout">智能排版</string>
+    <string name="reading_layout_help">根据标题、正文、按钮和聊天气泡调整字重、换行与对齐。关闭后沿用基础排版。</string>
+    <string name="reading_context">上下文翻译</string>
+    <string name="reading_context_help">结合当前画面中的相邻正文或对话翻译。使用云端引擎时，相关行会一起发送，可能增加用量。关闭后恢复原有的按行批量翻译。</string>
 </resources>

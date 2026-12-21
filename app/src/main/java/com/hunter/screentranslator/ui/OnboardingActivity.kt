@@ -77,8 +77,8 @@ class OnboardingActivity : BaseActivity() {
 
     private fun buildSteps(): List<Step> = listOf(
         Step(
-            icon = R.drawable.ic_live_languages,
-            title = "欢迎使用屏幕翻译",
+            icon = R.mipmap.ic_launcher,
+            title = getString(R.string.welcome_yijing),
             body = "在外文页面上直接阅读译文，原来的按钮仍然可以点，页面也能照常滚动。\n\n长按悬浮球进入沉浸翻译。阅读、聊天回复和双语字幕都能在翻译中心设置。\n\n只想翻译文字、图片或语音？可以跳过设置，稍后再开启跨应用功能。"
         ),
         Step(
@@ -123,7 +123,7 @@ class OnboardingActivity : BaseActivity() {
             }
         ),
         Step(
-            icon = R.drawable.ic_live_languages,
+            icon = R.mipmap.ic_launcher,
             title = "准备好了",
             body = "在首页选择语言，点「沉浸翻译」开启快捷菜单。切到外文应用后，长按悬浮球选择翻译方式。\n\n单击「原」恢复页面，双击悬浮球框选文字，三击打开图片翻译。\n\n在翻译中心可以为常用应用单独设置阅读和回复语言。"
         )
@@ -137,7 +137,7 @@ class OnboardingActivity : BaseActivity() {
         progress.setProgressCompat(index + 1, true)
         scroll.scrollTo(0, 0)
         illustration.setImageResource(s.icon)
-        val large = s.icon == R.drawable.ic_live_languages
+        val large = s.icon == R.mipmap.ic_launcher
         illustration.imageTintList = if (large) null else android.content.res.ColorStateList.valueOf(themeColor(R.attr.heroAccent))
         val inset = dp(if (large) 16 else 40)
         illustration.setPadding(inset, inset, inset, inset)
@@ -212,7 +212,7 @@ class OnboardingActivity : BaseActivity() {
                 .setMessage(
                     "Android 13 及以上，通过 APK 安装的应用默认无法直接开启无障碍。\n\n" +
                             "如果无障碍页面显示「因安全原因，无法使用此应用」：\n\n" +
-                            "请先到 系统设置 → 应用 → 屏幕翻译 → 右上角 ⋮ 菜单 → " +
+                            "请先到 系统设置 → 应用 → 译境 → 右上角 ⋮ 菜单 → " +
                             "「允许受限设置」，再回来开启。"
                 )
                 .setPositiveButton("知道了，去开启") { _, _ -> go() }
