@@ -1,6 +1,7 @@
 package com.hunter.screentranslator.service
 
 import com.hunter.screentranslator.util.ReadingMode
+import com.hunter.screentranslator.util.inkAt
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipData
@@ -80,7 +81,7 @@ class ScreenReaderService : AccessibilityService() {
     private val immersive by lazy {
         ImmersiveSession(this, scope, {
             if (ReadingMode.effective == ReadingMode.STANDARD && Build.VERSION.SDK_INT >= 30) captureScreen() else null
-        }, ::backgroundAt)
+        })
     }
 
     private val drafts by lazy { DraftEditor(this, scope) }
@@ -518,7 +519,7 @@ class ScreenReaderService : AccessibilityService() {
                 else -> ""
             }
             mode = "[框选${if (cover) "·覆盖" else ""}$suffix]"
-            chips = if (cover) lines.map { RegionCoverView.Line(it.box, backgroundAt(shot, it.box)) } else null
+            chips = if (cover) lines.map { RegionCoverView.Line(it.box, shot.inkAt(it.box)) } else null
         } finally {
             shot?.recycle()
         }
@@ -580,18 +581,6 @@ class ScreenReaderService : AccessibilityService() {
             )
         }
         Log.i(TAG, "$mode 完成 $ok/${src.size} 行")
-    }
-
-    /** 取样原文框上下边缘的中间亮度像素，减少文字笔画对底色的影响。 */
-    private fun backgroundAt(shot: Bitmap?, box: Rect): Int {
-        if (shot == null) return android.graphics.Color.rgb(24, 28, 34)
-        val colors = mutableListOf<Int>()
-        for (i in 0..8) for (edge in listOf(box.top, box.bottom - 1)) {
-            val x = (box.left + box.width() * (2 * i + 1) / 18).coerceIn(0, shot.width - 1)
-            colors.add(shot.getPixel(x, edge.coerceIn(0, shot.height - 1)))
-        }
-        colors.sortBy { android.graphics.Color.luminance(it) }
-        return colors[colors.size / 2] or android.graphics.Color.BLACK
     }
 
     /** 无障碍截屏，转成可读写的软件位图；失败返回 null */

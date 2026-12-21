@@ -260,6 +260,12 @@ jobs:
           # 剥掉 heredoc 为对齐 YAML 而带入的前导空格
           sed -i 's/^          //' /tmp/release-notes.md
 
+          NOTES="docs/releases/${TAG}.md"
+          if [ -f "$NOTES" ]; then
+            { cat "$NOTES"; printf '\n---\n\n'; cat /tmp/release-notes.md; } > /tmp/combined-notes.md
+            mv /tmp/combined-notes.md /tmp/release-notes.md
+          fi
+
           # --verify-tag：tag 必须已存在，防止误建一个指向空提交的 Release
           gh release create "$TAG" \
             --verify-tag \

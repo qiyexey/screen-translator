@@ -14,6 +14,10 @@ import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.overlay.RegionCoverView
 import com.hunter.screentranslator.util.ImmersivePage
 import com.hunter.screentranslator.util.RegionText
+import com.hunter.screentranslator.util.inkAt
+import com.hunter.screentranslator.util.sourceType
+import com.hunter.screentranslator.util.retainedRows
+import kotlinx.coroutines.withTimeoutOrNull
 import com.hunter.screentranslator.util.ReadingHistory
 import com.hunter.screentranslator.util.ReadingMode
 import kotlinx.coroutines.CancellationException
@@ -30,8 +34,7 @@ import kotlin.coroutines.coroutineContext
 internal class ImmersiveSession(
     private val service: AccessibilityService,
     private val scope: CoroutineScope,
-    private val capture: suspend () -> Bitmap?,
-    private val background: (Bitmap?, Rect) -> Int
+    private val capture: suspend () -> Bitmap?
 ) {
     private val wm = service.getSystemService(AccessibilityService.WINDOW_SERVICE) as WindowManager
     private var layer: RegionCoverView? = null
@@ -39,14 +42,22 @@ internal class ImmersiveSession(
     private var stable: Job? = null
     private var refresh: Job? = null
     private var render: Job? = null
+    private var tracking: Job? = null
+    private var movedAgain = false
+    private var needsRender = false
     private var current: Page? = null
+    private var normalTimeout: Long? = null
+    private var lastCaptureAt = 0L
     private var dirty = false
     private var firstRead = true
     private val cache = linkedMapOf<String, String>()
     private val target get() = com.hunter.screentranslator.util.Experience.rule(owner).target.ifBlank { App.prefs.targetLang }
     val active get() = owner != null
 
-    private data class Page(val window: Int, val labels: List<RegionText>, val buttons: Set<RegionText>)
+    private data class Page(val window: Int, val labels: List<RegionText>, val buttons: Set<RegionText>) {
+        // Handles are valid only within this page. They do not participate in layout equality.
+        val handles = mutableMapOf<RegionText, AccessibilityNodeInfo>()
+    }
 
     private fun hint(message: Int) = Toast.makeText(service, message, Toast.LENGTH_SHORT).show()
 
@@ -69,6 +80,15 @@ internal class ImmersiveSession(
         layer = view
         firstRead = true
         owner = pkg
+        // Android can keep postponing TYPE_VIEW_SCROLLED as long as the list moves.
+        // Deliver it immediately in reading mode and debounce only the redraw.
+        runCatching {
+            service.serviceInfo?.let { info ->
+                normalTimeout = info.notificationTimeout
+                info.notificationTimeout = 0L
+                service.serviceInfo = info
+            }
+        }
         OverlayService.markImmersive(true)
         schedule(160)
     }
@@ -76,6 +96,15 @@ internal class ImmersiveSession(
     fun stop() {
         if (!active) return
         owner = null
+        normalTimeout?.let { timeout ->
+            runCatching {
+                service.serviceInfo?.let { info ->
+                    info.notificationTimeout = timeout
+                    service.serviceInfo = info
+                }
+            }
+        }
+        normalTimeout = null
         stable?.cancel()
         stable = null
         dirty = false
@@ -88,7 +117,12 @@ internal class ImmersiveSession(
     }
 
     private fun clearPage() {
+        tracking?.cancel()
+        tracking = null
+        needsRender = false
+        if (current == null) return
         render?.cancel()
+        render = null
         current = null
         layer?.setLines(emptyList())
     }
@@ -115,8 +149,8 @@ internal class ImmersiveSession(
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
                 if (event.packageName?.toString() != owner) return
-                clearPage()
-                schedule(320)
+                followScroll()
+                schedule(240)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
                 if (event.packageName?.toString() == owner) {
@@ -124,6 +158,80 @@ internal class ImmersiveSession(
                 }
             }
             else -> return
+        }
+    }
+
+    private fun retain(page: Page, view: RegionCoverView, moving: Boolean) {
+        val old = current
+        val matches = if (old == null || old.window != page.window) emptyMap() else
+            retainedRows(old.labels, page.labels, moving).filter { (to, from) ->
+                (old.labels[from] in old.buttons) == (page.labels[to] in page.buttons)
+            }
+        view.retainRows(page.labels.map { it.bounds() }, matches)
+        current = page
+        needsRender = true
+    }
+
+    // Coalesce scroll events. Only move existing translations to verified node bounds.
+    // No screenshots, new text requests or guessing from list indices while moving.
+    private suspend fun trackedPage(page: Page, pkg: String, width: Int, height: Int): Page? {
+        val rows = mutableListOf<RegionText>()
+        val handles = mutableMapOf<RegionText, AccessibilityNodeInfo>()
+        val buttons = mutableSetOf<RegionText>()
+        for ((label, node) in page.handles) {
+            coroutineContext.ensureActive()
+            if (!node.refresh() || !node.isVisibleToUser) continue
+            if (node.isPassword || node.packageName?.toString() != pkg || node.windowId != page.window) return null
+            if (node.isEditable || node.text?.toString()?.trim()?.lines()?.joinToString(" ") { it.trim() } != label.text) continue
+            val box = Rect().also(node::getBoundsInScreen)
+            if (!box.intersect(0, 0, width, height)) continue
+            val next = RegionText(label.text, box.left, box.top, box.right, box.bottom)
+            rows.add(next)
+            handles[next] = node
+            if (label in page.buttons) buttons.add(next)
+        }
+        return Page(page.window, rows, buttons).also { it.handles.putAll(handles) }
+    }
+
+    private fun followScroll() {
+        val view = layer ?: return
+        val pkg = owner ?: return
+        render?.cancel()
+        needsRender = true
+        if (!view.hasTranslations) return
+        if (tracking?.isActive == true) {
+            movedAgain = true
+            return
+        }
+        tracking = scope.launch(Dispatchers.Main.immediate) {
+            try {
+                do {
+                    movedAgain = false
+                    val root = service.rootInActiveWindow
+                    if (root == null || root.packageName?.toString() != pkg || root.windowId != current?.window) {
+                        clearPage()
+                        return@launch
+                    }
+                    val origin = IntArray(2)
+                    view.getLocationOnScreen(origin)
+                    val w = view.width + origin[0]
+                    val h = view.height + origin[1]
+                    val prior = current ?: return@launch
+                    val page = withTimeoutOrNull(160) {
+                        withContext(Dispatchers.Default) { trackedPage(prior, pkg, w, h) }
+                    }
+                    if (page == null) {
+                        clearPage()
+                        return@launch
+                    }
+                    retain(page, view, moving = true)
+                    delay(32)
+                } while (movedAgain && view.hasTranslations)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                clearPage()
+            }
         }
     }
 
@@ -136,26 +244,40 @@ internal class ImmersiveSession(
             dirty = false
             try {
                 val view = layer ?: return@launch
-                val root = service.rootInActiveWindow
-                if (root == null || root.packageName?.toString() != pkg || !App.prefs.autoTranslateAllowedIn(pkg)) {
-                    stop()
+                tracking?.cancel()
+                tracking = null
+                suspend fun snapshot(): Page? {
+                    val root = service.rootInActiveWindow
+                    if (root == null || root.packageName?.toString() != pkg || !App.prefs.autoTranslateAllowedIn(pkg)) {
+                        stop()
+                        return null
+                    }
+                    val origin = IntArray(2)
+                    view.getLocationOnScreen(origin)
+                    val width = view.width + origin[0]
+                    val height = view.height + origin[1]
+                    val page = withContext(Dispatchers.Default) { read(root, pkg, width, height) }
+                    if (page == null) {
+                        hint(R.string.immersive_sensitive)
+                        stop()
+                    }
+                    return page
+                }
+                val page = snapshot() ?: return@launch
+                if (page == current && !needsRender) return@launch
+                render?.cancel()
+                retain(page, view, moving = false)
+                // Some web views emit only content events. Verify text and coordinates
+                // twice before sampling colors or starting a translation request.
+                delay(120)
+                val confirmed = snapshot() ?: return@launch
+                if (page != confirmed) {
+                    dirty = true
                     return@launch
                 }
-                val origin = IntArray(2)
-                view.getLocationOnScreen(origin)
-                val width = view.width + origin[0]
-                val height = view.height + origin[1]
-                val page = withContext(Dispatchers.Default) { read(root, pkg, width, height) }
-                if (page == null) {
-                    hint(R.string.immersive_sensitive)
-                    stop()
-                    return@launch
-                }
-                if (page == current) return@launch
                 val first = firstRead
                 firstRead = false
-                clearPage()
-                current = page
+                needsRender = false
                 if (page.labels.isEmpty()) {
                     if (first) hint(R.string.immersive_empty)
                     return@launch
@@ -180,6 +302,7 @@ internal class ImmersiveSession(
 
     private suspend fun read(root: AccessibilityNodeInfo, pkg: String, width: Int, height: Int): Page? {
         val nodes = mutableListOf<RegionText>()
+        val handles = mutableMapOf<RegionText, AccessibilityNodeInfo>()
         val buttons = mutableSetOf<RegionText>()
         val inputs = mutableListOf<Rect>()
         var sensitive = false
@@ -201,6 +324,7 @@ internal class ImmersiveSession(
                 val box = Rect().also(node::getBoundsInScreen)
                 val line = RegionText(text, box.left, box.top, box.right, box.bottom)
                 nodes.add(line)
+                handles[line] = node
                 if (node.className?.toString()?.endsWith("Button") == true) buttons.add(line)
             }
             for (i in 0 until node.childCount) {
@@ -212,7 +336,9 @@ internal class ImmersiveSession(
         if (sensitive) return null
         val safe = nodes.filter { n -> inputs.none { Rect.intersects(it, n.bounds()) } }
         val labels = ImmersivePage.select(safe, width, height, target, App.prefs.skipSameLanguage)
-        return Page(root.windowId, labels, buttons.intersect(labels.toSet()))
+        return Page(root.windowId, labels, buttons.intersect(labels.toSet())).also { page ->
+            for (label in labels) handles[label]?.let { page.handles[label] = it }
+        }
     }
 
     private fun RegionText.bounds() = Rect(left, top, right, bottom)
@@ -225,31 +351,45 @@ internal class ImmersiveSession(
 
     private suspend fun draw(page: Page, view: RegionCoverView) {
         try {
+            val retained = page.labels.indices.map { view.retainedLine(it) }
+            if (retained.all { it != null }) return
             // Sample colors locally after the previous frame has disappeared. Never upload screenshots.
-            delay(48)
+            if (Build.VERSION.SDK_INT >= 30) {
+                val elapsed = android.os.SystemClock.elapsedRealtime() - lastCaptureAt
+                if (elapsed < 400L) delay(400L - elapsed)
+            }
             if (!stillHere(page)) return
-            val shot = if (Build.VERSION.SDK_INT >= 30) capture() else null
+            val shot = if (Build.VERSION.SDK_INT >= 30) {
+                lastCaptureAt = android.os.SystemClock.elapsedRealtime()
+                capture()
+            } else null
             val lines = try {
-                page.labels.map {
-                    val box = it.bounds()
-                    RegionCoverView.Line(box, background(shot, box), it in page.buttons)
+                withContext(Dispatchers.Default) {
+                    page.labels.mapIndexed { index, row ->
+                        ensureActive()
+                        retained[index]?.let { return@mapIndexed it }
+                        val box = row.bounds()
+                        val ink = shot.inkAt(box)
+                        RegionCoverView.Line(box, ink, button = row in page.buttons, source = shot.sourceType(box, ink))
+                    }
                 }
             } finally {
                 shot?.recycle()
             }
             coroutineContext.ensureActive()
             if (!stillHere(page)) return
-            view.setLines(lines)
+            view.updateLines(lines)
             val translator = TranslatorFactory.current()
             val src = App.prefs.sourceLang
             val dst = target
-            ImmersivePage.translate(page.labels, cache, { text ->
+            val missing = page.labels.indices.filter { retained[it] == null }
+            ImmersivePage.translate(missing.map { page.labels[it] }, cache, { text ->
                 if (!stillHere(page)) throw CancellationException()
                 val result = withContext(Dispatchers.IO) { translator.translate(text, dst, sourceLang = src) }
                 if (!stillHere(page)) throw CancellationException()
                 result
             }) { i, value ->
-                if (current === page) view.showChip(i, value)
+                if (current === page) view.showChip(missing[i], value)
             }
         } catch (e: CancellationException) {
             throw e

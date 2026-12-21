@@ -313,10 +313,15 @@ check("语音页 Key 缺失改为确认而非拦截",
 engine = read("java/com/hunter/screentranslator/util/LineOverlayEngine.kt")
 check("共享引擎 LineOverlayEngine 已存在",
       "class LineOverlayEngine" in engine)
-check("引擎提供译文原位覆盖（showChip + 宽高都不小于原文框）",
-      "fun showChip(" in engine and "原文被真正盖住" in engine)
-check("引擎提供背景明暗自适应（isLightAround）",
-      "fun isLightAround(" in engine)
+label = read("java/com/hunter/screentranslator/util/TranslatedLabel.kt")
+bounds = read("java/com/hunter/screentranslator/util/LabelBounds.kt")
+ink = read("java/com/hunter/screentranslator/util/OverlayInk.kt")
+check("译文覆盖原文框并按相邻文字限制可用空间",
+      "fun showChip(" in engine and "chip.fittedBox(" in engine and "LabelBounds(" in label
+      and "maxOf(width, textWidth)" in bounds and "maxOf(height, rows * lineHeight)" in bounds)
+check("译文按原文采样配色并检查文字对比度",
+      "frame.inkAt(box)" in engine and "OverlayInk.sample(" in label
+      and "setTextColor(ink.text)" in label and "MIN_CONTRAST" in ink)
 check("引擎提供点选判定（pickLineAt）",
       "fun pickLineAt(" in engine)
 check("引擎的坐标换算是 CENTER_CROP（max 缩放，与 FILL_CENTER 一致）",

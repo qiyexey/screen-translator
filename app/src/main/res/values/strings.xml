@@ -808,7 +808,7 @@
     <string name="mode_lost_toast">无障碍连接已断开。长按悬浮球选「沉浸翻译」，可改用 OCR。</string>
     <string name="mode_compat_help">兼容模式只读可见文字，不调用无障碍截屏取色。适合开启沉浸翻译后服务断开的设备。</string>
     <string name="mode_standard_help">标准模式在 Android 11 及以上会在本机截屏取色，使译文背景贴近原文。</string>
-    <string name="mode_ocr_help">授权后切到阅读页面，点「译」开始持续翻译，点「原」暂停并清除译文。长按按钮或从通知停止屏幕捕获。\n\n本机识别屏幕文字，图片不会发给翻译引擎。云端引擎会收到识别文字，可能计费。OCR 无法检测密码框或应用过滤规则，切换应用或输入敏感信息前请停止。</string>
+    <string name="mode_ocr_help">支持单个应用共享时，建议只选要阅读的应用，便于译文跟随滚动。共享整个屏幕时，若画面包含译文，滑动时会暂时显示原文。\n\n授权后切到阅读页面，点「译」开始持续翻译，点「原」暂停并清除译文。长按按钮或从通知停止屏幕捕获。\n\n本机识别屏幕文字，图片不会发给翻译引擎。云端引擎会收到识别文字，可能计费。OCR 无法检测密码框或应用过滤规则，切换应用或输入敏感信息前请停止。</string>
     <string name="mode_ocr_start">申请屏幕捕获</string>
     <string name="mode_ocr_idle">无需无障碍，授权后点「译」开始</string>
     <string name="mode_ocr_active">OCR 屏幕捕获中 · 点此管理</string>

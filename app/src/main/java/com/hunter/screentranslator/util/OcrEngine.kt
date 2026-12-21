@@ -1,6 +1,8 @@
 package com.hunter.screentranslator.util
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
 import android.util.Log
 import com.google.mlkit.vision.common.InputImage
@@ -101,6 +103,91 @@ object OcrEngine {
             Script.LATIN -> latinRecognizer
         }
         return process(client, bitmap, throwOnFailure)
+    }
+
+    /** Overlapping portrait tiles retain small print. Only the middle seam needs deduplication. */
+    suspend fun recognizeReading(frame: Bitmap, source: String): List<Line> {
+        val h = frame.height
+        val w = frame.width
+        if (h < 1800 || h < w * 1.35f) {
+            return refineSmallText(frame, source, recognizeFor(frame, source, Script.CHINESE, true))
+        }
+        val split = h / 2
+        val pad = h / 16
+        val lines = mutableListOf<Line>()
+        for (top in listOf(0, split - pad)) {
+            val tile = Bitmap.createBitmap(frame, 0, top, w, if (top == 0) split + pad else h - top)
+            val rows = try {
+                recognizeFor(tile, source, Script.CHINESE, true)
+            } finally {
+                tile.recycle()
+            }
+            for (row in rows) {
+                val box = Rect(row.box).apply { offset(0, top) }
+                if ((top == 0) != (box.centerY() < split)) continue
+                if (top != 0 && box.top < split + pad && lines.any { other ->
+                        val overlap = Rect(box)
+                        overlap.intersect(other.box) && overlap.width() * overlap.height() >
+                            0.6f * minOf(box.width() * box.height(), other.box.width() * other.box.height())
+                    }) continue
+                lines.add(Line(row.text, box))
+            }
+        }
+        return refineSmallText(frame, source, lines)
+    }
+
+    /** Re-read a bounded sheet of small mixed-script labels with additional context. */
+    private suspend fun refineSmallText(frame: Bitmap, source: String, lines: List<Line>): List<Line> {
+        val candidates = lines.withIndex().filter { (_, line) ->
+            line.box.height() in 9..32 && line.box.width() in 32..560 &&
+                line.text.any { it in '\u3400'..'\u9fff' } && line.text.any { it in 'A'..'Z' || it in 'a'..'z' }
+        }.take(12)
+        if (candidates.isEmpty()) return lines
+        val pitch = 112
+        val width = candidates.maxOf { it.value.box.width() } * 2 + 48
+        val sheet = Bitmap.createBitmap(width, candidates.size * pitch, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(-1)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        for ((i, entry) in candidates.withIndex()) {
+            val src = Rect(entry.value.box)
+            src.inset(-6, -4)
+            if (!src.intersect(0, 0, frame.width, frame.height)) continue
+            val y = i * pitch + pitch / 2
+            canvas.drawBitmap(frame, src, Rect(12, y - src.height(), 12 + src.width() * 2, y + src.height()), paint)
+        }
+        val refined = try {
+            recognizeFor(sheet, source, Script.CHINESE)
+        } finally {
+            sheet.recycle()
+        }.groupBy { it.box.centerY() / pitch }
+        val updated = lines.toMutableList()
+        for ((i, entry) in candidates.withIndex()) {
+            val text = refined[i]?.singleOrNull()?.text ?: continue
+            if (preferRefined(entry.value.text, text)) updated[entry.index] = entry.value.copy(text = text)
+        }
+        return updated
+    }
+
+    internal fun preferRefined(before: String, after: String): Boolean {
+        val a = before.filterNot { it.isWhitespace() }
+        val b = after.filterNot { it.isWhitespace() }
+        if (a == b || b.length < a.length - 1 || b.length > a.length + 2) return false
+        if (a.filter(Char::isDigit) != b.filter(Char::isDigit)) return false
+        // Reject substantial rewrites or an adjacent line captured in the crop.
+        if (a.length !in 6..100) return false
+        val costs = IntArray(b.length + 1) { it }
+        for (i in a.indices) {
+            var diagonal = costs[0]
+            costs[0] = i + 1
+            for (j in b.indices) {
+                val previous = costs[j + 1]
+                costs[j + 1] = minOf(previous + 1, costs[j] + 1, diagonal + if (a[i] == b[j]) 0 else 1)
+                diagonal = previous
+            }
+        }
+        return costs.last() <= 2 && b.count { it.isLetterOrDigit() } >= a.count { it.isLetterOrDigit() } &&
+            b.count { !it.isLetterOrDigit() } <= a.count { !it.isLetterOrDigit() }
     }
 
     /** 识别失败默认返回空列表（一次失败不该升级成崩溃）；[throwOnFailure] 时把异常交给调用方 */

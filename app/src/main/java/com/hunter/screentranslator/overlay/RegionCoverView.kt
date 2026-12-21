@@ -2,6 +2,7 @@ package com.hunter.screentranslator.overlay
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -9,7 +10,9 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
+import com.hunter.screentranslator.util.OverlayInk
+import com.hunter.screentranslator.util.TranslatedLabel
+import com.hunter.screentranslator.util.SourceType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -37,7 +40,15 @@ class RegionCoverView(
 
 
     /** 一行：屏幕坐标 + 采样得到的原文底色 */
-    data class Line(val box: Rect, val backgroundColor: Int, val centered: Boolean = false)
+    data class Line(
+        val box: Rect,
+        val ink: OverlayInk,
+        val button: Boolean = false,
+        val centered: Boolean = false,
+        val fill: Bitmap? = null,
+        val extra: Int = 0,
+        val source: SourceType? = null
+    )
 
     val wmParams: WindowManager.LayoutParams = WindowManager.LayoutParams().apply {
         type = if (immersive && !projection) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
@@ -67,7 +78,7 @@ class RegionCoverView(
     }
 
     private var lines: List<Line> = emptyList()
-    private val chips = HashMap<Int, TextView>()
+    private val chips = HashMap<Int, TranslatedLabel>()
     private var peeking = false
 
     private val pendingStroke = Paint().apply {
@@ -127,57 +138,59 @@ class RegionCoverView(
         invalidate()
     }
 
+    /** Keep existing views attached while the source list moves or inserts rows. */
+    internal fun retainRows(boxes: List<Rect>, matches: Map<Int, Int>) {
+        val before = chips.toMap()
+        val previous = lines
+        val origin = IntArray(2)
+        getLocationOnScreen(origin)
+        chips.clear()
+        lines = boxes.mapIndexed { index, box ->
+            val old = matches[index]
+            val chip = before[old]
+            if (old == null || chip == null) return@mapIndexed Line(box, OverlayInk.fallback)
+            val line = previous[old]
+            if (line.box.top != box.top) {
+                val params = chip.layoutParams as LayoutParams
+                params.topMargin = box.top - origin[1]
+                chip.layoutParams = params
+            }
+            chips[index] = chip
+            if (line.box == box) line else line.copy(box = box)
+        }
+        val kept = chips.values.toSet()
+        before.values.filterNot { it in kept }.forEach { removeView(it) }
+    }
+
+    internal fun retainedLine(index: Int): Line? = if (chips.containsKey(index)) lines[index] else null
+
+    internal fun updateLines(updated: List<Line>) {
+        check(updated.size == lines.size)
+        lines = updated
+    }
+
+    val hasTranslations: Boolean get() = chips.isNotEmpty()
+
     /** 把第 [index] 行的译文盖上去 */
     fun showChip(index: Int, translated: String) {
         val line = lines.getOrNull(index) ?: return
         if (immersive) {
-            showInline(line, translated)
+            showInline(index, line, translated)
             return
         }
         val box = line.box
         chips.remove(index)?.let { removeView(it) }
 
-        val bg = line.backgroundColor
-        val light = Color.luminance(bg) > 0.179f
         val screenW = width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         val screenH = height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        val x = box.left.coerceIn(0, screenW - 1)
-        val y = box.top.coerceIn(0, screenH - 1)
-        val maxPx = (box.height() * 0.74f).toInt().coerceIn(dp(12), dp(20))
-        val minPx = dp(9).coerceAtLeast(1)
-        val chip = TextView(context).apply {
-            text = translated
-            setTextColor(if (light) Color.BLACK else Color.WHITE)
-            gravity = Gravity.CENTER_VERTICAL
-            includeFontPadding = false
-            setPadding(dp(3), 0, dp(3), 0)
-            maxLines = 4
-            ellipsize = TextUtils.TruncateAt.END
-            background = GradientDrawable().apply {
-                cornerRadius = dp(3).toFloat()
-                setColor(bg)
-                setStroke(dp(1), if (light) Color.argb(35, 0, 0, 0) else Color.argb(45, 255, 255, 255))
-            }
-            visibility = if (peeking) INVISIBLE else VISIBLE
-        }
-
-        // 先找同行右侧的邻居，再按实际宽度限制向下换行的空间。
-        val right = lines.asSequence().map { it.box }
-            .filter { it.left >= box.right && it.top < box.bottom && it.bottom > y }
-            .minOfOrNull { it.left } ?: screenW
-        chip.setTextSize(TypedValue.COMPLEX_UNIT_PX, maxPx.toFloat())
-        val desired = kotlin.math.ceil(chip.paint.measureText(translated)).toInt() + dp(8)
-        val w = maxOf(desired, box.width(), dp(20)).coerceAtMost((minOf(screenW, right) - x).coerceAtLeast(1))
-        val bottom = lines.asSequence().map { it.box }
-            .filter { it.top >= box.bottom && it.left < x + w && it.right > x }
-            .minOfOrNull { it.top } ?: screenH
-        val rows = kotlin.math.ceil(desired.toDouble() / w).toInt().coerceIn(1, 4)
-        val h = maxOf(box.height(), (rows * maxPx * 1.35f).toInt())
-            .coerceAtMost((minOf(screenH, bottom) - y).coerceAtLeast(1))
-        chip.setAutoSizeTextTypeUniformWithConfiguration(minPx, maxPx, 1, TypedValue.COMPLEX_UNIT_PX)
-        addView(chip, LayoutParams(w, h).apply {
-            leftMargin = x
-            topMargin = y
+        val visible = Rect(box)
+        if (!visible.intersect(0, 0, screenW, screenH)) return
+        val chip = TranslatedLabel(context, translated, line.ink, visible.height())
+        chip.visibility = if (peeking) INVISIBLE else VISIBLE
+        val bounds = chip.fittedBox(visible, screenW, screenH, lines.asSequence().map { it.box })
+        addView(chip, LayoutParams(bounds.width(), bounds.height()).apply {
+            leftMargin = bounds.left
+            topMargin = bounds.top
         })
         chips[index] = chip
         // 状态条始终在最上层，不被贴片挡住
@@ -186,25 +199,16 @@ class RegionCoverView(
     }
 
     // Use the actual window origin (including cutouts), never expand over adjacent controls.
-    private fun showInline(line: Line, translated: String) {
+    private fun showInline(index: Int, line: Line, translated: String) {
         val origin = IntArray(2)
         getLocationOnScreen(origin)
         val box = Rect(line.box).apply { offset(-origin[0], -origin[1]) }
         if (!box.intersect(0, 0, width, height) || box.height() < dp(10) || box.width() < dp(10)) return
-        val maxPx = (box.height() * 0.76f).toInt().coerceIn(dp(12), dp(20))
-        val chip = TextView(context).apply {
-            text = translated
-            gravity = if (line.centered) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
-            setTextColor(if (Color.luminance(line.backgroundColor) > 0.179f) Color.BLACK else Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = dpF(if (line.centered) 6f else 2f)
-                setColor(line.backgroundColor)
-            }
-            includeFontPadding = false
-            ellipsize = TextUtils.TruncateAt.END
-            maxLines = (box.height() / dp(11).coerceAtLeast(1)).coerceAtLeast(1)
-            setAutoSizeTextTypeUniformWithConfiguration(dp(9).coerceAtLeast(1), maxPx, 1, TypedValue.COMPLEX_UNIT_PX)
-        }
+        val chip = TranslatedLabel(context, translated, line.ink, box.height(), line.centered, line.button, line.fill, line.source)
+        box.right += chip.extraWidth(minOf(line.extra, width - box.right), box.width())
+        chip.fit(box.height())
+        chips.remove(index)?.let { removeView(it) }
+        chips[index] = chip
         addView(chip, LayoutParams(box.width(), box.height(), Gravity.TOP or Gravity.START).apply {
             marginStart = if (this@RegionCoverView.layoutDirection == LAYOUT_DIRECTION_RTL) {
                 this@RegionCoverView.width - box.right

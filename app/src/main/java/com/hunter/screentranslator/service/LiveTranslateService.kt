@@ -285,7 +285,7 @@ class LiveTranslateService : Service() {
         }
         projection = mp
 
-        val g = FrameGrabber(this)
+        val g = FrameGrabber(this, reading = ocrMode)
         if (!g.start(mp)) {
             if (ocrMode) android.widget.Toast.makeText(this, R.string.mode_ocr_error, android.widget.Toast.LENGTH_LONG).show()
             overlay?.showMessage("❌ 取帧会话建立失败", "可能是系统限制了屏幕捕获")

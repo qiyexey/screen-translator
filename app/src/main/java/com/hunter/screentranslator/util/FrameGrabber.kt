@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
  * 3. **Image 必须 close()**。不关的话 ImageReader 的缓冲（maxImages=2）很快
  *    耗尽，表现为"图片突然永远取不到"，而且不报错——是很难查的那种故障。
  */
-class FrameGrabber(private val ctx: Context) {
+class FrameGrabber(private val ctx: Context, private val reading: Boolean = false) {
 
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
@@ -109,6 +109,49 @@ class FrameGrabber(private val ctx: Context) {
      */
     @Synchronized
     fun grabRoi(screenRoi: Rect?): Bitmap? {
+        val full = acquireFull() ?: return null
+        return try {
+            val fw = frameWidth
+            val fh = frameHeight
+            if (screenRoi == null) {
+                // 整帧：仍要裁掉右侧填充
+                readingSnapshot()
+            } else {
+                val dm = screenMetrics()
+                val fr = Roi.toFrameCoords(screenRoi, fw, fh, dm.widthPixels, dm.heightPixels)
+                if (fr == null) {
+                    Log.w(TAG, "ROI 换算失败（可能已越界）: $screenRoi")
+                    null
+                } else {
+                    Bitmap.createBitmap(full, fr.left, fr.top, fr.width(), fr.height())
+                }
+            }
+        } catch (e: Exception) {
+            // 单帧失败不能升级成服务崩溃：下一轮接着来就好
+            Log.w(TAG, "取帧失败: $e")
+            null
+        }
+    }
+
+    // Keep the last frame even when the compositor stops producing images on a static page.
+    @Synchronized
+    internal fun readingSnapshot(): Bitmap? {
+        val full = fullBmp ?: return null
+        return if (full.width != frameWidth) Bitmap.createBitmap(full, 0, 0, frameWidth, frameHeight)
+        else full.copy(Bitmap.Config.ARGB_8888, false)
+    }
+
+    @Synchronized
+    internal fun pollReading(): ReadingProbe? {
+        val full = acquireFull() ?: return null
+        val column = IntArray(frameHeight)
+        return ReadingProbe.columns(frameWidth, frameHeight) { x ->
+            full.getPixels(column, 0, 1, x, 0, 1, frameHeight)
+            column
+        }
+    }
+
+    private fun acquireFull(): Bitmap? {
         if (!running) return null
         // 旋转 / 折叠屏展开后，旧尺寸的 VirtualDisplay 会被 AUTO_MIRROR 加黑边塞进去，
         // 而 Roi.toFrameCoords 按宽高分别缩放 → 裁出来的区域整体错位。
@@ -141,21 +184,8 @@ class FrameGrabber(private val ctx: Context) {
             buf.rewind()
             full.copyPixelsFromBuffer(buf)
 
-            if (screenRoi == null) {
-                // 整帧：仍要裁掉右侧填充
-                if (bmpW != fw) Bitmap.createBitmap(full, 0, 0, fw, fh) else full.copy(Bitmap.Config.ARGB_8888, false)
-            } else {
-                val dm = screenMetrics()
-                val fr = Roi.toFrameCoords(screenRoi, fw, fh, dm.widthPixels, dm.heightPixels)
-                if (fr == null) {
-                    Log.w(TAG, "ROI 换算失败（可能已越界）: $screenRoi")
-                    null
-                } else {
-                    Bitmap.createBitmap(full, fr.left, fr.top, fr.width(), fr.height())
-                }
-            }
+            full
         } catch (e: Exception) {
-            // 单帧失败不能升级成服务崩溃：下一轮接着来就好
             Log.w(TAG, "取帧失败: $e")
             null
         } finally {
@@ -163,14 +193,11 @@ class FrameGrabber(private val ctx: Context) {
         }
     }
 
-    @Synchronized
-    fun discardPending() {
-        reader?.acquireLatestImage()?.close()
-    }
-
     private fun frameSizeFor(sw: Int, sh: Int): Pair<Int, Int> {
         val longSide = max(sw, sh)
-        val scale = if (longSide > MAX_LONG_SIDE) MAX_LONG_SIDE.toFloat() / longSide else 1f
+        // Preserve small glyphs in reading mode, with a pixel budget for tablets.
+        val scale = if (reading) minOf(1f, 2560f / longSide, kotlin.math.sqrt(3_000_000f / sw / sh))
+            else minOf(1f, MAX_LONG_SIDE.toFloat() / longSide)
         return (sw * scale).roundToInt().coerceAtLeast(2) to (sh * scale).roundToInt().coerceAtLeast(2)
     }
 
@@ -196,6 +223,8 @@ class FrameGrabber(private val ctx: Context) {
             vd.surface = newReader.surface
             runCatching { reader?.close() }
             reader = newReader
+            fullBmp?.recycle()
+            fullBmp = null
             frameWidth = fw
             frameHeight = fh
             Log.i(TAG, "屏幕尺寸变化，取帧面重建为 ${fw}x$fh")

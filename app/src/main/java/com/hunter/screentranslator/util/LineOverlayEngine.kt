@@ -7,15 +7,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.util.Log
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.TextView
 import com.hunter.screentranslator.App
 import com.hunter.screentranslator.api.TranslatorFactory
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +43,7 @@ import kotlin.math.hypot
  * 本类**不**碰相机、不碰 MediaProjection、不碰布局 —— 它只负责三件事：
  *
  *   1. 拿一张已摆正的 [Bitmap] + 一组 [OcrEngine.Line]，算出"每行该贴在哪"（[bitmapRectToView]）；
- *   2. 把译文渲染成不透明贴片盖回原位（[showChip]），并按周边亮度自适应配色（[isLightAround]）；
+ *   2. 把译文渲染成不透明贴片盖回原位（[showChip]），按原文底色和字色自适应配色；
  *   3. 翻译的调度：同文去重 + 并发上限 + 进度回调（[translateLines]）。
  *
  * 宿主只需要提供三个 View（冻结帧 / 手势层 / 贴片容器）+ 一个状态回显，
@@ -284,88 +281,24 @@ class LineOverlayEngine(
 
     // ==================== 译文贴片 ====================
 
-    /**
-     * 把译文**盖在原文上**（与谷歌拍照翻译一致：看到的就是译文）。
-     * 不透明背景 + 宽高都不小于原文框，背景明暗按原文框周边取样自适应。
-     * 译文更长时向右下自然生长（上限是屏幕内边距）。
-     */
+    /** Preserve the photo's colour and stop at neighbouring labels after CENTER_CROP. */
     fun showChip(index: Int, translated: String) {
         val box = lines.getOrNull(index)?.box ?: return
-        val v = bitmapRectToView(box) ?: return
-        val ctx = host.context
-
+        val w = host.rootView.width
+        val h = host.rootView.height
+        fun visible(source: Rect): Rect? {
+            val mapped = bitmapRectToView(source) ?: return null
+            return Rect().also { mapped.roundOut(it) }.takeIf { it.intersect(0, 0, w, h) }
+        }
+        val source = visible(box) ?: return
         chips.remove(index)?.let { host.overlayHost.removeView(it) }
-
-        val density = ctx.resources.displayMetrics.density
-        // 原文字高一行的框高 ≈ 字号 × 1.4，反推字号，让译文尽量占满原文框
-        val sizeSp = (v.height() / density * 0.72f).coerceIn(9f, 18f)
-        val lightBackground = isLightAround(box)
-        val bg = if (lightBackground) Color.rgb(250, 250, 250) else Color.rgb(16, 16, 16)
-        val fg = if (lightBackground) Color.rgb(16, 16, 16) else Color.rgb(248, 248, 248)
-
-        val chip = TextView(ctx).apply {
-            text = translated
-            textSize = sizeSp
-            setTextColor(fg)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(1), dp(4), dp(1))
-            maxLines = 4
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            background = GradientDrawable().apply {
-                cornerRadius = dp(3).toFloat()
-                setColor(bg)
-                setStroke(
-                    dp(1),
-                    if (lightBackground) Color.argb(45, 0, 0, 0) else Color.argb(60, 255, 255, 255)
-                )
-            }
-            // 宽高都不小于原文框 —— 这样原文被真正盖住，不是"贴在旁边"
-            minWidth = v.width().toInt().coerceAtLeast(dp(20))
-            minHeight = v.height().toInt().coerceAtLeast(dp(14))
-            val rootW = host.rootView.width
-            maxWidth = (rootW - v.left - dp(8)).toInt().coerceAtLeast(dp(72))
-            isClickable = false
-            isFocusable = false
-        }
-
-        val rootH = host.rootView.height
-        val lp = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
-            leftMargin = v.left.toInt().coerceIn(0, maxOf(0, host.rootView.width - dp(72)))
-            topMargin = v.top.toInt().coerceIn(0, maxOf(0, rootH - dp(24)))
-        }
-        host.overlayHost.addView(chip, lp)
+        val chip = TranslatedLabel(host.context, translated, frame.inkAt(box), source.height())
+        val bounds = chip.fittedBox(source, w, h, lines.asSequence().mapNotNull { visible(it.box) })
+        host.overlayHost.addView(chip, FrameLayout.LayoutParams(bounds.width(), bounds.height()).apply {
+            leftMargin = bounds.left
+            topMargin = bounds.top
+        })
         chips[index] = chip
-    }
-
-    /**
-     * 原文框周边是浅底还是深底（决定贴片用浅色块还是深色块）。
-     *
-     * 在框内取 6×3 个点算平均亮度即可：块要盖住这一行，只要跟这行的底色接近就不会突兀。
-     * 采样点少是有意的 —— 每多一个点就多一次 `getPixel`，而这是主线程上的渲染路径。
-     */
-    fun isLightAround(box: Rect): Boolean {
-        val bmp = frame ?: return false
-        val l = box.left.coerceIn(0, bmp.width - 1)
-        val r = box.right.coerceIn(l + 1, bmp.width)
-        val t = box.top.coerceIn(0, bmp.height - 1)
-        val b = box.bottom.coerceIn(t + 1, bmp.height)
-        val cols = 6
-        val rows = 3
-        var sum = 0.0
-        var n = 0
-        for (i in 0 until cols) {
-            for (j in 0 until rows) {
-                val x = (l + (r - l) * i / cols).coerceIn(0, bmp.width - 1)
-                val y = (t + (b - t) * j / rows).coerceIn(0, bmp.height - 1)
-                val c = runCatching { bmp.getPixel(x, y) }.getOrDefault(Color.BLACK)
-                sum += (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
-                n++
-            }
-        }
-        return n > 0 && sum / n > 0.55
     }
 
     /** 未译行的细框 + 正在翻译的高亮框。宿主把它画在自己的手势层里（见 [drawPendingLines]） */
