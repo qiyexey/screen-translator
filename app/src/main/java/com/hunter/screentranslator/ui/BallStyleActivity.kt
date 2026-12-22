@@ -10,6 +10,7 @@ import com.hunter.screentranslator.R
 import com.hunter.screentranslator.databinding.ActivityBallStyleBinding
 import com.hunter.screentranslator.service.OverlayService
 import com.hunter.screentranslator.util.EdgeToEdge
+import com.hunter.screentranslator.util.PanelTheme
 
 /**
  * v1.12.0 三级页：悬浮球与结果面板外观。
@@ -42,11 +43,15 @@ class BallStyleActivity : BaseActivity() {
         b.topAppBar.setNavigationOnClickListener { finish() }
 
         setupBallStyleControls()
+        val themes = mapOf(PanelTheme.PAGE to b.panelPage.id, PanelTheme.SYSTEM to b.panelSystem.id,
+            PanelTheme.LIGHT to b.panelLight.id, PanelTheme.DARK to b.panelDark.id)
+        b.panelTheme.check(themes.getValue(App.prefs.panelTheme))
 
         b.btnSave.setOnClickListener {
             App.prefs.ballAlpha = (b.seekBallAlpha.value.toInt() + 20) / 100f
             App.prefs.ballSizeDp = b.seekBallSize.value.toInt() + 36
             App.prefs.ballColor = selectedBallColor
+            App.prefs.panelTheme = themes.entries.firstOrNull { it.value == b.panelTheme.checkedRadioButtonId }?.key ?: PanelTheme.PAGE
             App.prefs.panelAlpha = (b.seekPanelAlpha.value.toInt() + 40) / 100f
             toast(getString(R.string.common_t10))
             // 样式变化 → 即时刷新悬浮球外观与面板透明度（球不存在时只刷面板）

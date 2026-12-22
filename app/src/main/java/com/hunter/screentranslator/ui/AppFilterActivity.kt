@@ -9,6 +9,8 @@ import android.widget.BaseAdapter
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.hunter.screentranslator.api.LANG_DISPLAY
+import com.hunter.screentranslator.api.TranslationEngine
+import com.hunter.screentranslator.api.EngineReadiness
 import com.hunter.screentranslator.util.AppRule
 import com.hunter.screentranslator.util.Scene
 import com.hunter.screentranslator.util.Experience
@@ -54,7 +56,8 @@ class AppFilterActivity : BaseActivity() {
         val follow = getString(R.string.v2_rule_follow)
         val options = arrayOf(getString(R.string.v2_rule_mode, modes[rule.scene.ordinal]),
             getString(R.string.v2_rule_target, LANG_DISPLAY[rule.target] ?: follow),
-            getString(R.string.v2_rule_reply, LANG_DISPLAY[rule.reply] ?: follow))
+            getString(R.string.v2_rule_reply, LANG_DISPLAY[rule.reply] ?: follow),
+            "阅读引擎 · " + (TranslationEngine.entries.find { it.key == rule.engine }?.displayName ?: follow))
         MaterialAlertDialogBuilder(this).setTitle(item.label).setItems(options) { _, index ->
             val builder = MaterialAlertDialogBuilder(this).setTitle(item.label)
             if (index == 0) {
@@ -66,6 +69,12 @@ class AppFilterActivity : BaseActivity() {
                             .setPositiveButton(R.string.v2_accept) { _, _ -> save(changed) }
                             .setNegativeButton(android.R.string.cancel, null).show()
                     } else save(changed)
+                }
+            } else if (index == 3) {
+                val engines = TranslationEngine.entries.filter { App.prefs.readiness(it) is EngineReadiness.Ready }
+                builder.setTitle("阅读引擎 · 仅本地模式优先")
+                builder.setItems((listOf(follow) + engines.map { it.displayName }).toTypedArray()) { _, i ->
+                    save(rule.copy(engine = engines.getOrNull(i - 1)?.key.orEmpty()))
                 }
             } else {
                 builder.setItems((listOf(follow) + LANG_DISPLAY.values).toTypedArray()) { _, i ->
@@ -181,7 +190,8 @@ class AppFilterActivity : BaseActivity() {
             row.tvLabel.text = item.label
             val rule = Experience.rule(item.pkg)
             row.tvPackage.text = if (rules) listOfNotNull(modes[rule.scene.ordinal],
-                LANG_DISPLAY[rule.target], LANG_DISPLAY[rule.reply]).joinToString(" · ") else item.pkg
+                LANG_DISPLAY[rule.target], LANG_DISPLAY[rule.reply],
+                TranslationEngine.entries.find { it.key == rule.engine }?.displayName).joinToString(" · ") else item.pkg
             row.cbPicked.visibility = if (rules) View.GONE else View.VISIBLE
             row.cbPicked.isChecked = item.pkg in picked
             // 图标按需加载并缓存：一次性全加载几百个 App 的图标会卡住列表首屏

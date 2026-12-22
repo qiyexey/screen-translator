@@ -5,14 +5,18 @@ import com.hunter.screentranslator.api.LANG_DISPLAY
 
 internal enum class Scene { DEFAULT, READ, CHAT, MANUAL, BLOCK }
 
-internal data class AppRule(val scene: Scene = Scene.DEFAULT, val target: String = "", val reply: String = "") {
-    fun encode() = listOf(scene.name, target, reply).joinToString("|")
+internal data class AppRule(val scene: Scene = Scene.DEFAULT, val target: String = "", val reply: String = "",
+                            val engine: String = "") {
+    fun encode() = listOf(scene.name, target, reply, engine).joinToString("|")
     companion object {
         fun parse(value: String?): AppRule {
             val parts = value.orEmpty().split('|')
             val scene = Scene.entries.find { it.name == parts.first() } ?: return AppRule()
             fun lang(i: Int) = parts.getOrNull(i)?.takeIf { it in LANG_DISPLAY }.orEmpty()
-            return AppRule(scene, lang(1), lang(2))
+            val engine = parts.getOrNull(3)?.takeIf { key ->
+                com.hunter.screentranslator.api.TranslationEngine.entries.any { it.key == key }
+            }.orEmpty()
+            return AppRule(scene, lang(1), lang(2), engine)
         }
     }
 }

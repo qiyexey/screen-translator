@@ -233,7 +233,7 @@ object HistoryStore {
         if (list.isEmpty()) return null
         return runCatching {
             val sb = StringBuilder()
-            sb.append("译境历史导出\n")
+            sb.append("轻译历史导出\n")
             sb.append("导出时间：")
                 .append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date()))
                 .append("\n")

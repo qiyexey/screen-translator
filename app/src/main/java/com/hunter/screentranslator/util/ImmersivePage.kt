@@ -16,7 +16,8 @@ internal object ImmersivePage {
     }
 
     fun select(
-        nodes: List<RegionText>, width: Int, height: Int, target: String, skipSame: Boolean
+        nodes: List<RegionText>, width: Int, height: Int, target: String, skipSame: Boolean,
+        area: ReadingArea? = null
     ): List<RegionText> {
         val kept = mutableListOf<RegionText>()
         val clipped = nodes.mapNotNull { n ->
@@ -39,7 +40,7 @@ internal object ImmersivePage {
         var remaining = 4800
         return kept.sortedWith(compareBy({ it.top }, { it.left })).filter {
             val s = it.text
-            if (s.length > remaining || !s.any(Char::isLetter) || address.matches(s) ||
+            if (area?.allows(it, width, height) == false || s.length > remaining || !s.any(Char::isLetter) || address.matches(s) ||
                 (skipSame && ScriptDetector.isAlreadyIn(s, target))) false
             else {
                 remaining -= s.length

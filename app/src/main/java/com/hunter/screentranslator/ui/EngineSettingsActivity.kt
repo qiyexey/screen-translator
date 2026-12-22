@@ -247,7 +247,7 @@ class EngineSettingsActivity : BaseActivity() {
         local.btnHyMtCopyDiag.setOnClickListener {
             val text = buildHyMtDiagnostics()
             val cm = getSystemService(android.content.ClipboardManager::class.java)
-            cm?.setPrimaryClip(android.content.ClipData.newPlainText("译境诊断", text))
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("轻译诊断", text))
             toast(getString(R.string.engine_settings_t46))
         }
 
@@ -282,7 +282,7 @@ class EngineSettingsActivity : BaseActivity() {
             HyMtModelStatus.Missing -> "未下载"
         }
         return buildString {
-            append("【译境 v${packageManager.getPackageInfo(packageName, 0).versionName} 诊断】\n")
+            append("【轻译 v${packageManager.getPackageInfo(packageName, 0).versionName} 诊断】\n")
             append("设备：").append(HyMtDeviceSupport.summary).append('\n')
             HyMtDeviceSupport.reasonIfUnsupported?.let { append("守卫：").append(it).append('\n') }
             append("量化档：").append(q.displayName).append('\n')

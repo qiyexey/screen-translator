@@ -78,7 +78,7 @@ class OnboardingActivity : BaseActivity() {
     private fun buildSteps(): List<Step> = listOf(
         Step(
             icon = R.mipmap.ic_launcher,
-            title = getString(R.string.welcome_yijing),
+            title = getString(R.string.welcome_app),
             body = "在外文页面上直接阅读译文，原来的按钮仍然可以点，页面也能照常滚动。\n\n长按悬浮球进入沉浸翻译。阅读、聊天回复和双语字幕都能在翻译中心设置。\n\n只想翻译文字、图片或语音？可以跳过设置，稍后再开启跨应用功能。"
         ),
         Step(
@@ -212,7 +212,7 @@ class OnboardingActivity : BaseActivity() {
                 .setMessage(
                     "Android 13 及以上，通过 APK 安装的应用默认无法直接开启无障碍。\n\n" +
                             "如果无障碍页面显示「因安全原因，无法使用此应用」：\n\n" +
-                            "请先到 系统设置 → 应用 → 译境 → 右上角 ⋮ 菜单 → " +
+                            "请先到 系统设置 → 应用 → 轻译 → 右上角 ⋮ 菜单 → " +
                             "「允许受限设置」，再回来开启。"
                 )
                 .setPositiveButton("知道了，去开启") { _, _ -> go() }

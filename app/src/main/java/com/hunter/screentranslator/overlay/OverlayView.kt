@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
+import com.hunter.screentranslator.util.PanelColors
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -51,6 +53,8 @@ import kotlin.math.abs
  */
 class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
 
+    private var pageDark: Boolean? = null
+    private var palette = resolvePalette(null)
     private val progress: ProgressBar
     private val scroll: CappedScrollView
     private val tvTranslated: TextView
@@ -116,16 +120,16 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
 
         tvTranslated = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTextColor(COLOR_TEXT)
+            setTextColor(palette.text)
             setLineSpacing(dp(3).toFloat(), 1f)
         }
         divider = View(ctx).apply {
-            setBackgroundColor(COLOR_DIVIDER)
+            setBackgroundColor(palette.divider)
             visibility = GONE
         }
         tvSource = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(COLOR_TEXT_DIM)
+            setTextColor(palette.secondary)
             setLineSpacing(dp(2).toFloat(), 1f)
             visibility = GONE
         }
@@ -148,15 +152,15 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
 
         tvLang = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(COLOR_TEXT_HINT)
+            setTextColor(palette.hint)
             isSingleLine = true
         }
         btnFix = TextView(ctx).apply {
             text = "去设置"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(COLOR_TEXT)
+            setTextColor(palette.text)
             setPadding(dp(10), dp(4), dp(10), dp(4))
-            background = chipBackground(0x33FFFFFF)
+            background = chipBackground(palette.chip)
             visibility = GONE
             setOnClickListener { openEngineSettings() }
         }
@@ -211,15 +215,15 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
         }
     }
 
-    /** 底栏图标按钮：32dp 可点区域，统一浅灰着色 */
+    /** 底栏图标跟随面板配色 */
     private fun makeIconButton(iconRes: Int, desc: String): ImageView = ImageView(ctx).apply {
         setImageResource(iconRes)
-        imageTintList = ColorStateList.valueOf(COLOR_ICON)
+        imageTintList = ColorStateList.valueOf(palette.icon)
         contentDescription = desc
         val pad = dp(7)
         setPadding(pad, pad, pad, pad)
         layoutParams = LayoutParams(dp(34), dp(34))
-        background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null,
+        background = RippleDrawable(ColorStateList.valueOf(palette.chip), null,
             GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFFFFFF.toInt()) })
         isClickable = true
     }
@@ -316,23 +320,12 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
         for (i in 0 until row.childCount) {
             val chip = row.getChildAt(i) as? TextView ?: continue
             val selected = TtsContent.OPTIONS.getOrNull(i)?.first == current
-            chip.background = chipBackground(if (selected) (accent() and 0x00FFFFFF) or 0x66000000 else 0x33FFFFFF)
-            chip.setTextColor(if (selected) COLOR_TEXT else COLOR_ICON)
+            chip.background = chipBackground(if (selected) (accent() and 0x00FFFFFF) or 0x33000000 else palette.chip)
+            chip.setTextColor(if (selected) palette.text else palette.icon)
         }
     }
 
-    /**
-     * 强调色跟随悬浮球颜色（v1.29.0），去掉透明度后与白色 35% 混合提亮，
-     * 保证深色面板上的进度条与选中态看得清。
-     */
-    private fun accent(): Int {
-        val c = App.prefs.ballColor
-        fun mix(ch: Int) = (ch + (0xFF - ch) * 35 / 100).coerceIn(0, 0xFF)
-        val r = mix((c shr 16) and 0xFF)
-        val g = mix((c shr 8) and 0xFF)
-        val b = mix(c and 0xFF)
-        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-    }
+    private fun accent() = palette.accent(App.prefs.ballColor)
 
     fun attachToWindow(wm: WindowManager) {
         this.wm = wm
@@ -346,16 +339,41 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
         wm.addView(this, layoutParams)
     }
 
-    /**
-     * 应用面板样式（v1.5.1 背景透明度；v1.29.0 起强调色也在这里刷新）。
-     * 只缩放背景色 alpha，文字颜色不动——面板变通透时译文依然清晰。
-     * 基准色 #E0181818（88% 不透明深灰），panelAlpha 0.4~1.0 等比缩放。
-     */
+    private fun resolvePalette(dark: Boolean?): PanelColors {
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        return if (App.prefs.panelTheme.isDark(dark, systemDark)) PanelColors.DARK else PanelColors.LIGHT
+    }
+
     fun applyPanelStyle() {
-        val alpha = (PANEL_BASE_ALPHA * App.prefs.panelAlpha).toInt().coerceIn(0x40, 0xE0)
-        (background as? GradientDrawable)?.setColor((alpha shl 24) or 0x00181818)
+        palette = resolvePalette(pageDark)
+        val alpha = (255 * App.prefs.panelAlpha).toInt().coerceIn(102, 255)
+        (background as? GradientDrawable)?.apply {
+            setColor((alpha shl 24) or (palette.surface and 0xffffff))
+            setStroke(dp(1), palette.divider)
+        }
         progress.indeterminateTintList = ColorStateList.valueOf(accent())
+        divider.setBackgroundColor(palette.divider)
+        tvSource.setTextColor(palette.secondary)
+        tvLang.setTextColor(palette.hint)
+        btnFix.setTextColor(palette.text)
+        btnFix.background = chipBackground(palette.chip)
+        for (button in listOf(btnCopy, btnSpeak, btnExpand)) {
+            button.imageTintList = ColorStateList.valueOf(palette.icon)
+            (button.background as? RippleDrawable)?.setColor(ColorStateList.valueOf(palette.chip))
+        }
         refreshContentPicker()
+        if (lastSource.isNotBlank() || lastTranslated.isNotBlank()) render()
+    }
+
+    private fun adapt(dark: Boolean?) {
+        pageDark = dark
+        if (palette != resolvePalette(dark)) applyPanelStyle()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        adapt(null)
     }
 
     fun detachFromWindow(wm: WindowManager) {
@@ -368,7 +386,8 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
      * 显示词典词条（v1.29.0 单词查词模式）。
      * [lastTranslated] 存纯文本形式，复制、历史都用它；朗读改成读单词本身。
      */
-    fun showDictEntry(entry: DictEntry) {
+    fun showDictEntry(entry: DictEntry, dark: Boolean? = null) {
+        adapt(dark)
         dictEntry = entry
         lastSource = entry.word
         lastTranslated = entry.toPlainText()
@@ -378,7 +397,8 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
         showWithAutoHide()
     }
 
-    fun updateContent(source: String, translated: String) {
+    fun updateContent(source: String, translated: String, dark: Boolean? = null) {
+        adapt(dark)
         dictEntry = null
         lastSource = source
         lastTranslated = translated
@@ -417,13 +437,13 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
         when (state) {
             State.LOADING -> {
                 tvTranslated.text = "正在翻译…"
-                tvTranslated.setTextColor(COLOR_TEXT_HINT)
+                tvTranslated.setTextColor(palette.hint)
                 // 等待时露出原文，让人知道在翻哪一段
                 showSource(hasSource)
             }
             State.ERROR -> {
                 tvTranslated.text = lastTranslated
-                tvTranslated.setTextColor(COLOR_ERROR)
+                tvTranslated.setTextColor(palette.error)
                 showSource(false)
             }
             State.NOTICE -> {
@@ -432,24 +452,24 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
                 tvTranslated.text = SpannableStringBuilder().apply {
                     append(title)
                     setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(ForegroundColorSpan(COLOR_WARN), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(palette.warning), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     if (lastTranslated.isNotBlank()) {
                         val start = length
                         append("\n").append(lastTranslated)
-                        setSpan(ForegroundColorSpan(COLOR_TEXT_DIM), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(ForegroundColorSpan(palette.secondary), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                 }
-                tvTranslated.setTextColor(COLOR_TEXT)
+                tvTranslated.setTextColor(palette.text)
                 showSource(false)
             }
             State.DICT -> {
                 tvTranslated.text = dictEntry?.let { formatDict(it) } ?: lastTranslated
-                tvTranslated.setTextColor(COLOR_TEXT)
+                tvTranslated.setTextColor(palette.text)
                 showSource(false)
             }
             State.RESULT -> {
                 tvTranslated.text = lastTranslated.ifBlank { "等待内容…" }
-                tvTranslated.setTextColor(COLOR_TEXT)
+                tvTranslated.setTextColor(palette.text)
                 showSource(hasSource && sourceExpanded)
             }
         }
@@ -469,7 +489,7 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
         render()
     }
 
-    /** 词条排版：单词加粗放大，音标灰色，词性用强调色，释义白字 */
+    /** 词条排版：单词加粗放大，音标用次要色，词性用强调色 */
     private fun formatDict(e: DictEntry): CharSequence = SpannableStringBuilder().apply {
         append(e.word)
         setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -477,7 +497,7 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
         if (!e.phonetic.isNullOrBlank()) {
             val start = length
             append("  ").append(e.phonetic)
-            setSpan(ForegroundColorSpan(COLOR_TEXT_DIM), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(palette.secondary), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         for (sense in e.senses) {
             append('\n')
@@ -639,18 +659,8 @@ class OverlayView(private val ctx: Context) : LinearLayout(ctx) {
         /** 内容区最大高度占屏幕高度的比例 */
         private const val MAX_HEIGHT_RATIO = 0.45f
 
-        /** 面板基准背景色 alpha（对应 overlay_bg.xml 的 #E0） */
-        private const val PANEL_BASE_ALPHA = 0xE0
-
         /** 面板「复制」写入剪贴板时用的 label，「复制即翻译」见到它就跳过 */
         const val CLIP_LABEL = "ScreenTranslator.translated"
 
-        private const val COLOR_TEXT = 0xFFFFFFFF.toInt()
-        private const val COLOR_TEXT_DIM = 0xFFB4B4B4.toInt()
-        private const val COLOR_TEXT_HINT = 0xFF8C8C8C.toInt()
-        private const val COLOR_ICON = 0xFFD0D0D0.toInt()
-        private const val COLOR_DIVIDER = 0x26FFFFFF
-        private const val COLOR_ERROR = 0xFFFF8A80.toInt()
-        private const val COLOR_WARN = 0xFFFFD180.toInt()
     }
 }

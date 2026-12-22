@@ -60,7 +60,18 @@ internal class OcrReadingSession(
     private val lock = context.getSystemService(KeyguardManager::class.java)
     private val cover = RegionCoverView(context, immersive = true, projection = true) {}
     private var loop: Job? = null
+    private val cache = linkedMapOf<String, String>()
+    private var area: com.hunter.screentranslator.util.ReadingArea? = null
+    private var panel: com.hunter.screentranslator.overlay.ReadingPanel? = null
+    private var peeking = false
+    private var settleUntil = 0L
+    private var tapPending = false
+    private val singleTap = Runnable {
+        tapPending = false
+        if (panel == null && loop != null) pause()
+    }
     private val size = (48 * context.resources.displayMetrics.density).toInt()
+    @Suppress("ClickableViewAccessibility")
     private val button = TextView(context).apply {
         textSize = 18f
         gravity = Gravity.CENTER
@@ -69,8 +80,37 @@ internal class OcrReadingSession(
             shape = GradientDrawable.OVAL
             setColor(0xED24344D.toInt())
         }
-        setOnClickListener { if (loop == null) startReading() else pause() }
-        setOnLongClickListener { stop(); true }
+        setOnClickListener {
+            when {
+                panel != null -> Unit
+                loop == null -> startReading()
+                tapPending -> {
+                    removeCallbacks(singleTap)
+                    tapPending = false
+                    openPanel()
+                }
+                else -> {
+                    tapPending = true
+                    postDelayed(singleTap, android.view.ViewConfiguration.getDoubleTapTimeout().toLong())
+                }
+            }
+        }
+        setOnLongClickListener {
+            if (loop == null) stop() else {
+                peeking = true
+                cover.setPeek(true)
+            }
+            true
+        }
+        setOnTouchListener { _, event ->
+            if (peeking && (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                    event.actionMasked == android.view.MotionEvent.ACTION_CANCEL)) {
+                peeking = false
+                cover.setPeek(false)
+                settleUntil = SystemClock.elapsedRealtime() + 180
+            }
+            false
+        }
     }
 
     private val screenOff = object : BroadcastReceiver() {
@@ -108,7 +148,36 @@ internal class OcrReadingSession(
         button.contentDescription = context.getString(if (active) R.string.mode_ocr_pause else R.string.mode_ocr_play)
     }
 
+    private fun openPanel() {
+        if (!unlocked() || panel != null) return
+        loop?.cancel()
+        loop = null
+        cover.visibility = View.INVISIBLE
+        button.visibility = View.GONE
+        panel = com.hunter.screentranslator.overlay.ReadingPanel(context, cover, null, App.prefs.targetLang,
+            area, cache, { next ->
+                panel = null
+                area = next
+                cover.setLines(emptyList())
+                button.visibility = View.VISIBLE
+                if (unlocked() && !OverlayService.ownAppForeground) startReading() else pause()
+            }, stop)
+        panel?.show()
+    }
+
+    private fun resetControls() {
+        button.removeCallbacks(singleTap)
+        tapPending = false
+        panel?.close()
+        panel = null
+        peeking = false
+        cover.setPeek(false)
+        cache.clear()
+    }
+
     fun pause() {
+        resetControls()
+        button.visibility = if (OverlayService.ownAppForeground) View.GONE else View.VISIBLE
         loop?.cancel()
         loop = null
         cover.visibility = View.INVISIBLE
@@ -118,6 +187,7 @@ internal class OcrReadingSession(
     }
 
     fun close() {
+        resetControls()
         loop?.cancel()
         loop = null
         runCatching { context.unregisterReceiver(screenOff) }
@@ -132,7 +202,8 @@ internal class OcrReadingSession(
         updateButton(true)
         onReading(true)
         loop = scope.launch {
-            val cache = linkedMapOf<String, String>()
+            cover.readingStyle = com.hunter.screentranslator.util.ReadingStyle.load(null)
+            var idleSince = SystemClock.elapsedRealtime()
             var last: Page? = null
             val motion = ReadingMotion()
             var capturesCover = false
@@ -141,11 +212,13 @@ internal class OcrReadingSession(
             var waitingSince = SystemClock.elapsedRealtime()
             suspend fun poll() = withContext(Dispatchers.Default) { grabber.pollReading() }
             suspend fun changed(): Boolean {
+                if (peeking || SystemClock.elapsedRealtime() < settleUntil) return false
                 val frame = poll()
                 val now = SystemClock.elapsedRealtime()
                 if (frame != null) waitingSince = 0L
                 if (waitingSince != 0L && now - waitingSince > 5000) error("No projection frames")
                 if (frame == null || !motion.observe(frame, now)) return false
+                idleSince = now
                 val base = original
                 val page = last
                 if (cover.visibility != View.VISIBLE) return true
@@ -168,14 +241,19 @@ internal class OcrReadingSession(
                     val boxes = page.lines.mapIndexed { i, line ->
                         Rect(line.box).apply { offset(0, moved[i] ?: 0) }
                     }
-                    cover.retainRows(boxes, moved.keys.associateWith { it })
+                    val retained = moved.keys.filter { i ->
+                        val row = page.labels[i]
+                        area?.allows(row.copy(top = boxes[i].top, bottom = boxes[i].bottom), w, h) != false
+                    }
+                    cover.retainRows(boxes, retained.associateWith { it })
                     if (!cover.hasTranslations) cover.visibility = View.INVISIBLE
                 } else cover.visibility = View.INVISIBLE
                 return true
             }
             try {
                 while (isActive && unlocked()) {
-                    delay(85)
+                    delay(if (SystemClock.elapsedRealtime() - idleSince > 3000) 180L else 85L)
+                    if (peeking || SystemClock.elapsedRealtime() < settleUntil) continue
                     if (changed()) continue
                     val now = SystemClock.elapsedRealtime()
                     if (!motion.ready(now)) continue
@@ -298,7 +376,7 @@ internal class OcrReadingSession(
                 (it.left + it.right) / 2 in pos[0]..(pos[0] + size) &&
                     (it.top + it.bottom) / 2 in pos[1]..(pos[1] + size)
             }
-            val labels = ImmersivePage.select(nodes, w, h, App.prefs.targetLang, App.prefs.skipSameLanguage)
+            val labels = ImmersivePage.select(nodes, w, h, App.prefs.targetLang, App.prefs.skipSameLanguage, area)
             val opacity = cover.wmParams.alpha
             return withContext(Dispatchers.Default) {
                 val prior = previous?.labels?.zip(previous.lines)?.toMap().orEmpty()
@@ -313,7 +391,7 @@ internal class OcrReadingSession(
                     val limit = nodes.asSequence().filter {
                         it.left >= box.right && it.top < box.bottom && it.bottom > box.top
                     }.minOfOrNull { it.left } ?: w
-                    val extra = if (centered) 0 else frame.blankRight(sample, ink, x(limit)) * w / frame.width
+                    val extra = if (centered || area != null) 0 else frame.blankRight(sample, ink, x(limit)) * w / frame.width
                     val source = frame.sourceType(sample, ink)?.let {
                         it.copy(size = (it.size.toFloat() * h / frame.height).roundToInt(), inset = 0)
                     }

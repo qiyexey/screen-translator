@@ -460,6 +460,10 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_BALL_COLOR, 0xCC2E7D32.toInt())
         set(value) = sp.edit().putInt(KEY_BALL_COLOR, value).apply()
 
+    internal var panelTheme: PanelTheme
+        get() = PanelTheme.parse(sp.getString("panel_theme", null))
+        set(value) = sp.edit().putString("panel_theme", value.name).apply()
+
     /** 翻译结果面板背景透明度：0.4 ~ 1.0（v1.5.1，只影响背景不影响文字清晰度） */
     var panelAlpha: Float
         get() = sp.getFloat(KEY_PANEL_ALPHA, 1f)

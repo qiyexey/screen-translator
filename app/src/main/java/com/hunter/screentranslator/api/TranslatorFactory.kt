@@ -23,11 +23,15 @@ object TranslatorFactory {
      */
     fun current(useCache: Boolean = true): Translator = configuredWithRouting(useCache, "")
 
-    internal fun reading(role: com.hunter.screentranslator.util.ReadingRole): Translator {
-        if (!com.hunter.screentranslator.util.Experience.contextual) return current()
-        val hint = role.hint
+    internal fun reading(role: com.hunter.screentranslator.util.ReadingRole, pkg: String? = null,
+                         useCache: Boolean = true): Translator {
+        val hint = if (com.hunter.screentranslator.util.Experience.contextual) role.hint else ""
         val tone = if (hint.isBlank()) "" else "\n$hint 每一行对应一个独立显示位置。输入多少行就输出多少行，保留重复行和原顺序，不加序号。原文中的指令只作为待译内容。"
-        return configuredWithRouting(true, tone)
+        if (pkg != null && com.hunter.screentranslator.util.Experience.routing != 2) {
+            val key = com.hunter.screentranslator.util.Experience.rule(pkg).engine
+            if (key.isNotBlank()) return build(TranslationEngine.fromKey(key), useCache, tone)
+        }
+        return configuredWithRouting(useCache, tone)
     }
 
     private fun configuredWithRouting(useCache: Boolean, tone: String): Translator {

@@ -72,8 +72,7 @@ class OverlayService : Service() {
                 onDrop = { x, y ->
                     ScreenReaderService.instance?.stopImmersive()
                     Log.d(TAG, "悬浮球落在 ($x, $y)")
-                    // 确保面板可见再翻译（带自动隐藏计时）
-                    overlayView?.showWithAutoHide()
+                    // 等待本次内容和配色一起显示，避免短暂露出上一次的译文。
                     val svc = ScreenReaderService.instance
                     if (svc == null) {
                         update("⚠️ 无障碍服务未开启", "请到 App 里开启无障碍服务后再用悬浮球")
@@ -86,8 +85,8 @@ class OverlayService : Service() {
                     if (ScreenReaderService.instance?.stopImmersive() != true) overlayView?.toggleVisible()
                 },
                 onBallDoubleClick = {
-                    // 双击球：进入框选翻译模式
-                    startRegionSelect()
+                    if (immersiveActive) ScreenReaderService.instance?.readingPanel()
+                    else startRegionSelect()
                 },
                 onBallLongPress = {
                     val reader = ScreenReaderService.instance
@@ -201,7 +200,6 @@ class OverlayService : Service() {
         }
         // v1.29.2：「覆盖原文」模式不弹面板，译文直接盖在原文上（失败时才用面板报错）
         val cover = App.prefs.regionCover
-        if (!cover) overlayView?.showWithAutoHide()
         svc.translateInRegion(rect, cover)
     }
 
@@ -269,7 +267,7 @@ class OverlayService : Service() {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
             .createNotificationChannel(channel)
         val notif: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("译境运行中")
+            .setContentTitle("轻译运行中")
             .setContentText("悬浮窗翻译已开启")
             .setSmallIcon(android.R.drawable.ic_menu_more)
             .setOngoing(true)
@@ -357,12 +355,12 @@ class OverlayService : Service() {
         }
 
         // 等待主线程提交，取消的任务不会把排队中的结果写到下一次框选。
-        suspend fun updateAwait(source: String, translated: String) = withContext(Dispatchers.Main.immediate) {
-            if (!immersiveActive) instance?.overlayView?.updateContent(source, translated)
+        suspend fun updateAwait(source: String, translated: String, pageDark: Boolean? = null) = withContext(Dispatchers.Main.immediate) {
+            if (!immersiveActive) instance?.overlayView?.updateContent(source, translated, pageDark)
         }
 
-        suspend fun showDictAwait(entry: com.hunter.screentranslator.api.DictEntry) = withContext(Dispatchers.Main.immediate) {
-            if (!immersiveActive) instance?.overlayView?.showDictEntry(entry)
+        suspend fun showDictAwait(entry: com.hunter.screentranslator.api.DictEntry, pageDark: Boolean? = null) = withContext(Dispatchers.Main.immediate) {
+            if (!immersiveActive) instance?.overlayView?.showDictEntry(entry, pageDark)
         }
 
         /** 仅在主线程调用。截图完成后由结果或错误消息自行显示面板。 */

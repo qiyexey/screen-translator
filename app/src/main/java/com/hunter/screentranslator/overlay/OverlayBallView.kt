@@ -202,12 +202,15 @@ class OverlayBallView(
                         alpha = styleAlpha
                         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                         performLongClick()
-                        onBallLongPress()
+                        if (movingRestoreBall) {
+                            com.hunter.screentranslator.service.ScreenReaderService.instance?.peekReading(true)
+                        } else onBallLongPress()
                     }
                     longPressRunnable = lp
                     postDelayed(lp, LONG_PRESS_MS)
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (movingRestoreBall && longPressFired) return true
                     val dx = e.rawX - touchDownX
                     val dy = e.rawY - touchDownY
                     if (abs(dx) > 8 || abs(dy) > 8) moved = true
@@ -231,7 +234,7 @@ class OverlayBallView(
                     longPressRunnable = null
                     crosshair.visibility = View.GONE
                     if (longPressFired) {
-                        // 长按已经触发过（打开了输入翻译），本次松手不再当 tap
+                        if (movingRestoreBall) com.hunter.screentranslator.service.ScreenReaderService.instance?.peekReading(false)
                         longPressFired = false
                         alpha = styleAlpha
                         return true
@@ -276,6 +279,7 @@ class OverlayBallView(
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    if (movingRestoreBall) com.hunter.screentranslator.service.ScreenReaderService.instance?.peekReading(false)
                     crosshair.visibility = View.GONE
                     alpha = styleAlpha
                     cancelGestures()

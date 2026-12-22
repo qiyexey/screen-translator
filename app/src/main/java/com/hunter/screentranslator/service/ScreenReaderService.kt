@@ -16,6 +16,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.hunter.screentranslator.App
+import com.hunter.screentranslator.util.PanelTheme
 import com.hunter.screentranslator.util.Experience
 import com.hunter.screentranslator.util.Scene
 import com.hunter.screentranslator.util.RegionText
@@ -120,6 +121,8 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     fun ballMoved() = immersive.ballMoved()
+    fun peekReading(active: Boolean) = immersive.peek(active)
+    fun readingPanel() = immersive.openPanel()
 
     fun stopImmersive(): Boolean {
         val active = immersive.active
@@ -319,7 +322,8 @@ class ScreenReaderService : AccessibilityService() {
                     return@launch
                 }
 
-                val hit = findTextAtPoint(root, x, y)
+                var sensitive = false
+                val hit = findTextAtPoint(root, x, y) { sensitive = true }
                 if (hit == null) {
                     // 诊断：这个界面到底读不读得到文字？
                     val sb = StringBuilder()
@@ -339,7 +343,8 @@ class ScreenReaderService : AccessibilityService() {
 
                 val (text, exact) = hit
                 Log.i(TAG, "[定点] 命中${if (exact) "" else "（附近容错）"}(${text.length} 字符)")
-                translateAndShow(text, "[定点]")
+                val dark = if (sensitive) null else pointPanelDark(root, x, y)
+                translateAndShow(text, "[定点]", pageDark = dark)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // 作用域取消，正常路径 —— 复位交给 finally
                 throw e
@@ -362,7 +367,7 @@ class ScreenReaderService : AccessibilityService() {
      * pass A：包含点 → 取面积最小（最精确）
      * pass B：不包含点 → 取 bounds 到该点最近的（80dp 容错半径）
      */
-    private fun findTextAtPoint(root: AccessibilityNodeInfo, x: Int, y: Int): Pair<String, Boolean>? {
+    private fun findTextAtPoint(root: AccessibilityNodeInfo, x: Int, y: Int, sensitive: () -> Unit): Pair<String, Boolean>? {
         var bestExactText: String? = null
         var bestExactArea = Long.MAX_VALUE
         var bestNearText: String? = null
@@ -371,6 +376,10 @@ class ScreenReaderService : AccessibilityService() {
 
         fun dfs(node: AccessibilityNodeInfo?, depth: Int) {
             if (node == null || depth > MAX_DEPTH) return
+            if (node.isPassword) {
+                sensitive()
+                return
+            }
 
             val text = node.text
             if (text != null && text.isNotBlank()) {
@@ -415,6 +424,34 @@ class ScreenReaderService : AccessibilityService() {
             bestNearText?.takeIf { it.length >= 2 }?.let { return it to false }
         }
         return null
+    }
+
+    private fun samplePanel(root: AccessibilityNodeInfo?): Boolean {
+        val pkg = root?.packageName?.toString() ?: return false
+        return App.prefs.panelTheme == PanelTheme.PAGE && ReadingMode.effective == ReadingMode.STANDARD &&
+            pkg != packageName && pkg != "android" && pkg != "com.android.systemui" &&
+            !pkg.endsWith(".permissioncontroller") && App.prefs.autoTranslateAllowedIn(pkg)
+    }
+
+    private fun Bitmap.panelDark(area: Rect): Boolean? {
+        val region = Rect(area)
+        if (!region.intersect(0, 0, width, height)) return null
+        return PanelTheme.sample(region.width(), region.height()) { x, y ->
+            getPixel(region.left + x, region.top + y)
+        }
+    }
+
+    private suspend fun pointPanelDark(root: AccessibilityNodeInfo, x: Int, y: Int): Boolean? {
+        if (Build.VERSION.SDK_INT < 30 || !samplePanel(root)) return null
+        val radius = (112 * resources.displayMetrics.density).toInt()
+        return kotlinx.coroutines.withTimeoutOrNull(400) {
+            val shot = captureScreen() ?: return@withTimeoutOrNull null
+            try {
+                shot.panelDark(Rect(x - radius, y - radius, x + radius, y + radius))
+            } finally {
+                shot.recycle()
+            }
+        }
     }
 
     // ============================ 模式4：框选翻译（v1.5.0） ============================
@@ -469,7 +506,10 @@ class ScreenReaderService : AccessibilityService() {
             }
             for (i in 0 until node.childCount) dfs(node.getChild(i), depth + 1)
         }
-        dfs(activeRoot(), 0)
+        val root = activeRoot()
+        dfs(root, 0)
+        val adapt = !cover && protected.isEmpty() && samplePanel(root)
+        var pageDark: Boolean? = null
         val canShoot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
         if (nodes.isEmpty() && !canShoot) {
             OverlayService.updateAwait("📍 框选区域内没有文字", "识别图片里的字需要 Android 11 及以上")
@@ -482,14 +522,25 @@ class ScreenReaderService : AccessibilityService() {
         val chips: List<RegionCoverView.Line>?
         val mode: String
         try {
-            if (canShoot && (useOcr || cover)) {
+            if (canShoot && (useOcr || cover || adapt)) {
                 try {
                     withContext(Dispatchers.Main.immediate) {
                         captureOwner = job
                         OverlayService.hideForCapture(true)
                     }
                     delay(CAPTURE_SETTLE_MS)
-                    shot = captureScreen()
+                    shot = if (useOcr || cover) captureScreen() else {
+                        kotlinx.coroutines.withTimeoutOrNull(400) {
+                            val frame = captureScreen() ?: return@withTimeoutOrNull
+                            try {
+                                pageDark = frame.panelDark(region)
+                            } finally {
+                                frame.recycle()
+                            }
+                        }
+                        null
+                    }
+                    if (adapt && shot != null) pageDark = shot.panelDark(region)
                 } finally {
                     withContext(NonCancellable + Dispatchers.Main.immediate) {
                         if (captureOwner === job) {
@@ -505,7 +556,7 @@ class ScreenReaderService : AccessibilityService() {
                 return
             }
             val ocr = if (useOcr && shot != null) {
-                if (!cover) OverlayService.updateAwait("（正在识别图片里的文字…）", "正在翻译…")
+                if (!cover) OverlayService.updateAwait("（正在识别图片里的文字…）", "正在翻译…", pageDark)
                 ocrRegion(shot, region).filter { line -> protected.none { Rect.intersects(it, line.box) } }
             } else emptyList()
             lines = RegionText.merge(nodes, ocr)
@@ -527,7 +578,7 @@ class ScreenReaderService : AccessibilityService() {
         if (chips != null && OverlayService.coverBegin(chips)) {
             coverTranslate(lines, mode)
         } else {
-            translateAndShow(lines.joinToString("\n") { it.text }, mode)
+            translateAndShow(lines.joinToString("\n") { it.text }, mode, pageDark = pageDark)
         }
     }
 
@@ -654,10 +705,10 @@ class ScreenReaderService : AccessibilityService() {
 
     // ============================ 公共翻译 ============================
 
-    private suspend fun translateAndShow(text: String, mode: String, allowDictionary: Boolean = true) {
+    private suspend fun translateAndShow(text: String, mode: String, allowDictionary: Boolean = true, pageDark: Boolean? = null) {
         // v1.29.0：选中的是单个单词时先查词，查到就不再翻译
-        if (allowDictionary && WordLookup.tryShow(text, mode)) return
-        OverlayService.updateAwait(text.take(300), "正在翻译…")
+        if (allowDictionary && WordLookup.tryShow(text, mode, pageDark)) return
+        OverlayService.updateAwait(text.take(300), "正在翻译…", pageDark)
         // 每次取当前选择的引擎，切换引擎立即生效
         val translator = TranslatorFactory.current()
         val result = translator.translate(text, App.prefs.targetLang, App.prefs.sourceLang)
@@ -669,7 +720,7 @@ class ScreenReaderService : AccessibilityService() {
                 "翻译失败：${e.message ?: "未知错误"}"
             }
         )
-        OverlayService.updateAwait(text.take(300), translated)
+        OverlayService.updateAwait(text.take(300), translated, pageDark)
         // v1.8.0：只记录成功的翻译。这是全部 8 个翻译入口的唯一汇聚点，
         // 在这里落库即可覆盖无障碍/划词/定点/框选/输入/语音/视频/剪贴板。
         if (succeeded) {

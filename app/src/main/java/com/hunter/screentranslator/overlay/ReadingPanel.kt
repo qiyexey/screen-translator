@@ -1,0 +1,279 @@
+package com.hunter.screentranslator.overlay
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import com.hunter.screentranslator.App
+import com.hunter.screentranslator.R
+import com.hunter.screentranslator.api.TranslatorFactory
+import com.hunter.screentranslator.util.Experience
+import com.hunter.screentranslator.util.Paper
+import com.hunter.screentranslator.util.ReadingArea
+import com.hunter.screentranslator.util.ReadingStyle
+import com.hunter.screentranslator.util.Speaker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Modal snapshot. The owning session suspends capture/reading until this window closes. */
+internal class ReadingPanel(
+    private val ctx: Context,
+    private val cover: RegionCoverView,
+    private val pkg: String?,
+    private val target: String,
+    private val area: ReadingArea?,
+    private val cache: MutableMap<String, String>,
+    private val resume: (ReadingArea?) -> Unit,
+    private val stop: () -> Unit
+) {
+    private val wm = ctx.getSystemService(WindowManager::class.java)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val rows = cover.pairs()
+    private val root = FrameLayout(ctx)
+    private val body = column()
+    private val scroll = ScrollView(ctx)
+    private var window: View? = null
+    private var style = cover.readingStyle
+    private var local = pkg != null && Experience.store.contains("reader.style.$pkg")
+    private var speaking = false
+    private val type = cover.wmParams.type
+    private val accent = 0xff9ce8d8.toInt()
+    private val muted = 0xffc0cbda.toInt()
+    private fun dp(value: Int) = (value * ctx.resources.displayMetrics.density).toInt()
+    private fun surface(color: Int, radius: Int = 14) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+    private fun column() = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    private fun label(value: String, size: Int = 15, color: Int = -1) = TextView(ctx).apply {
+        text = value
+        textSize = size.toFloat()
+        setTextColor(color)
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+    }
+    private fun LinearLayout.actions(vararg items: Pair<String, () -> Unit>) {
+        val row = LinearLayout(ctx)
+        for ((title, click) in items) {
+            val action = label(title, 14, accent).apply {
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                background = surface(0xff293748.toInt())
+                setOnClickListener { click() }
+            }
+            row.addView(action, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+        }
+        addView(row)
+    }
+
+    fun show() {
+        root.apply {
+            setBackgroundColor(0x60000000)
+            setOnClickListener { finish() }
+        }
+        val sheet = column().apply {
+            isClickable = true
+            background = surface(0xff172130.toInt(), 22)
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            actions("双语对照" to { compare() }, "译文样式" to { customize() }, "返回阅读" to { finish() })
+            scroll.addView(body)
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        root.addView(sheet, FrameLayout.LayoutParams(minOf(dp(540), cover.width - dp(20)),
+            (cover.height * 0.76f).toInt(), Gravity.CENTER))
+        val params = WindowManager.LayoutParams(-1, -1, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_SECURE,
+            PixelFormat.TRANSLUCENT)
+        compare()
+        try {
+            wm.addView(root, params)
+            window = root
+        } catch (_: RuntimeException) {
+            Toast.makeText(ctx, "无法打开阅读面板", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    private fun compare() {
+        body.removeAllViews()
+        scroll.scrollTo(0, 0)
+        body.actions("只翻选区" to { select(false) }, "排除区域" to { select(true) }, "整屏" to { finish(null) })
+        val mode = when (area?.exclude) {
+            true -> "已排除选区"
+            false -> "仅翻选区"
+            null -> "整屏"
+        }
+        body.addView(label("$mode · 本次阅读有效 · 框选时请包含完整文字", 12, muted))
+        if (pkg == null) body.actions("停止屏幕捕获" to { close(); stop() })
+        else body.actions("翻译草稿" to {
+            close()
+            stop()
+            com.hunter.screentranslator.service.ScreenReaderService.instance?.editDraft()
+        }, "结束沉浸翻译" to { close(); stop() })
+        if (rows.isEmpty()) body.addView(label("暂无译文，回到页面等翻译完成后再打开。", 14, muted))
+        else body.addView(label("当前画面 · 点一句可复制、朗读或重译", 13, accent))
+        for ((line, value) in rows) {
+            val block = column()
+            val original = label(line.original, 14, muted)
+            val translated = label(cache[line.translationKey] ?: value, 17)
+            translated.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            val tools = column()
+            block.addView(original)
+            block.addView(translated)
+            block.addView(tools)
+            tools.visibility = View.GONE
+            block.setOnClickListener {
+                tools.visibility = if (tools.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+            tools.actions("复制原文" to { copy(line.original) }, "复制译文" to { copy(translated.text.toString()) })
+            tools.actions("朗读译文" to {
+                speaking = true
+                Speaker.speak(ctx, translated.text.toString(), target)
+            }, "重译本句" to {
+                if (translated.alpha == 1f) scope.launch {
+                    translated.alpha = 0.5f
+                    try {
+                        val result = withContext(Dispatchers.IO) {
+                            TranslatorFactory.reading(line.role, pkg, useCache = false)
+                                .translate(line.original, target, sourceLang = App.prefs.sourceLang).getOrThrow()
+                        }.trim()
+                        check(result.isNotEmpty())
+                        translated.text = result
+                        cache[line.translationKey] = result
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        Toast.makeText(ctx, "重译失败，已保留当前译文", Toast.LENGTH_SHORT).show()
+                    } finally {
+                        translated.alpha = 1f
+                    }
+                }
+            })
+            body.addView(block)
+            body.addView(View(ctx).apply { setBackgroundColor(0xff354359.toInt()) }, -1, dp(1))
+        }
+    }
+
+    private fun copy(text: String) {
+        ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("轻译", text))
+        Toast.makeText(ctx, "已复制", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun customize() {
+        body.removeAllViews()
+        scroll.scrollTo(0, 0)
+        val preview = label("", 16)
+        fun update() {
+            val ink = style.paper.ink ?: Paper.LIGHT.ink!!
+            preview.background = surface(ink.start).apply { alpha = style.opacity * 255 / 100 }
+            preview.setTextColor(ink.text)
+            preview.textSize = 16f * style.scale / 100
+            preview.setLineSpacing(0f, style.spacing / 100f)
+            preview.setText(if (style.paired) R.string.reading_sample_pair else R.string.reading_sample)
+        }
+        update()
+        body.addView(preview)
+        body.actions("原位覆盖" to { style = style.copy(paired = false); update() },
+            "上下对照" to { style = style.copy(paired = true); update() })
+        body.addView(label("空间不足时仅显示译文，可在双语对照里看完整内容。", 12, muted))
+        fun slider(title: String, range: IntRange, initial: Int, change: (Int) -> Unit) {
+            val caption = label(ctx.getString(R.string.reading_percent, title, initial), 14)
+            body.addView(caption)
+            body.addView(SeekBar(ctx).apply {
+                max = range.last - range.first
+                progress = initial - range.first
+                contentDescription = title
+                minimumHeight = dp(44)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                    override fun onStopTrackingTouch(bar: SeekBar) = Unit
+                    override fun onProgressChanged(bar: SeekBar, progress: Int, user: Boolean) {
+                        val n = progress + range.first
+                        caption.text = ctx.getString(R.string.reading_percent, title, n)
+                        change(n)
+                        update()
+                    }
+                })
+            })
+        }
+        slider("字号", 75..150, style.scale) { style = style.copy(scale = it) }
+        slider("行距", 90..150, style.spacing) { style = style.copy(spacing = it) }
+        slider("底色不透明度", 40..100, style.opacity) { style = style.copy(opacity = it) }
+        val palette = label(ctx.getString(R.string.reading_paper, style.paper.title), 14)
+        body.addView(palette)
+        Paper.entries.chunked(2).forEach { choices ->
+            body.actions(*choices.map { paper ->
+                paper.title to { style = style.copy(paper = paper); palette.text = ctx.getString(R.string.reading_paper, paper.title); update() }
+            }.toTypedArray())
+        }
+        if (pkg != null) {
+            body.actions((if (local) "仅此应用 · 点按改为全局" else "全局样式 · 点按仅为此应用设置") to {
+                local = !local
+                if (!local) style = ReadingStyle.load(null)
+                customize()
+            })
+        }
+        body.actions("恢复默认" to { style = ReadingStyle(); customize() }, "保存样式" to {
+            val editor = Experience.store.edit()
+            if (local && pkg != null) editor.putString("reader.style.$pkg", style.encode())
+            else {
+                if (pkg != null) editor.remove("reader.style.$pkg")
+                editor.putString("reader.style", style.encode())
+            }
+            editor.apply()
+            cover.readingStyle = style
+            finish()
+        })
+    }
+
+    private fun select(exclude: Boolean) {
+        removeWindow()
+        lateinit var picker: RegionSelectView
+        picker = RegionSelectView(ctx, { rect ->
+            val origin = IntArray(2)
+            picker.getLocationOnScreen(origin)
+            rect.offset(origin[0], origin[1])
+            finish(ReadingArea(rect.left, rect.top, rect.right, rect.bottom,
+                cover.width, cover.height, exclude))
+        }, { finish() })
+        picker.readingTip = if (exclude) "拖动排除区域 · 轻点取消" else "拖动选择阅读区域 · 轻点取消"
+        picker.wmParams.type = type
+        try {
+            wm.addView(picker, picker.wmParams)
+            window = picker
+        } catch (_: RuntimeException) {
+            finish()
+        }
+    }
+
+    private fun removeWindow() {
+        window?.let { runCatching { wm.removeViewImmediate(it) } }
+        window = null
+    }
+
+    private fun finish(next: ReadingArea? = area) {
+        close()
+        resume(next)
+    }
+
+    fun close() {
+        scope.cancel()
+        if (speaking) Speaker.stop()
+        removeWindow()
+    }
+}

@@ -1,7 +1,7 @@
 <resources>
     <string name="live_translate_retry">立即重试</string>
-    <string name="app_name">译境</string>
-    <string name="welcome_yijing">欢迎使用译境</string>
+    <string name="app_name">轻译</string>
+    <string name="welcome_app">欢迎使用轻译</string>
     <string name="accessibility_service_desc">读取屏幕上显示的文字内容，并发送给AI翻译引擎进行实时翻译。支持划词翻译与悬浮球定点翻译。仅在用户启用时工作。</string>
     <string name="process_text_label">🌐 翻译</string>
 
@@ -146,7 +146,7 @@
     <string name="trigger_settings_t03">只想用悬浮球定点翻译的话，只开「悬浮球」即可，其余都关掉</string>
 
     <!-- activity_ball_style.xml -->
-    <string name="ball_style_t02">只调背景不调文字，调低后译文依然清晰</string>
+    <string name="ball_style_t02">只调整背景。页面内容较复杂时，建议提高不透明度。</string>
 
     <!-- activity_voice_translate.xml -->
     <string name="voice_translate_t01">原文</string>
@@ -158,8 +158,8 @@
     <string name="settings_t02">检查更新、版本记录与使用引导</string>
 
     <!-- activity_about.xml -->
-    <string name="update_version">译境 · v%1$s</string>
-    <string name="update_preview">译境预览版 · v%1$s</string>
+    <string name="update_version">轻译 · v%1$s</string>
+    <string name="update_preview">轻译预览版 · v%1$s</string>
     <string name="update_hint">点按后连接 GitHub 查询最新正式版，不会自动下载。</string>
     <string name="update_check">检查更新</string>
     <string name="update_releases">查看版本记录</string>
@@ -170,7 +170,7 @@
     <string name="update_details">版本详情</string>
     <string name="update_download">下载 APK</string>
     <string name="update_no_browser">未找到能打开 GitHub 的应用。</string>
-    <string name="about_t01">沉浸阅读\n在首页选择阅读模式。使用标准或兼容模式时，长按悬浮球，选择「沉浸翻译」。使用 OCR 时，授权屏幕捕获后点「译」开始，长按按钮结束捕获。\n\n翻译一小段\n拖动悬浮球到文字上松手，或双击悬浮球框选区域。\n\n跨语言回复\n在输入框写好草稿，长按悬浮球选择「翻译草稿」，确认译文后替换。此功能需要无障碍服务和支持读取的输入框。</string>
+    <string name="about_t01">沉浸阅读\n在首页选择阅读模式。使用标准或兼容模式时，长按悬浮球，选择「沉浸翻译」。使用 OCR 时，授权屏幕捕获后点「译」开始，暂停后长按「译」结束捕获。按住「原」看原文，双击「原」打开阅读面板。\n\n翻译一小段\n拖动悬浮球到文字上松手，或双击悬浮球框选区域。\n\n跨语言回复\n在输入框写好草稿，长按悬浮球选择「翻译草稿」，确认译文后替换。此功能需要无障碍服务和支持读取的输入框。</string>
 
     <!-- activity_permission.xml -->
     <string name="permission_t01">如果悬浮球经常消失，请在系统电池设置中允许本应用在后台运行。</string>
@@ -392,7 +392,13 @@
     <string name="engine_settings_t33">目标语言（源语言自动识别）</string>
 
     <!-- activity_ball_style.xml -->
-    <string name="ball_style_t05">结果面板透明度</string>
+    <string name="panel_theme">结果面板配色</string>
+    <string name="panel_page">跟随页面</string>
+    <string name="panel_system">跟随系统</string>
+    <string name="panel_light">浅色</string>
+    <string name="panel_dark">深色</string>
+    <string name="panel_theme_note">跟随页面时，定点和框选翻译会在本机截屏判断明暗，取色图像不保存、不上传。需要 Android 11 及以上和标准模式，无法取色时跟随系统。</string>
+    <string name="ball_style_t05">结果面板不透明度</string>
 
     <!-- activity_live_translate.xml -->
     <string name="live_translate_t11">翻译区域</string>
@@ -537,7 +543,7 @@
     <string name="base_t02">已设置忽略电池优化 ✅</string>
     <string name="permission_t06">悬浮窗已启动</string>
     <string name="camera_translate_t01">整段翻译中（一次请求，带上下文）…</string>
-    <string name="camera_translate_t02">未授予相机权限。可到 系统设置 → 应用 → 译境 → 权限 里开启</string>
+    <string name="camera_translate_t02">未授予相机权限。可到 系统设置 → 应用 → 轻译 → 权限 里开启</string>
     <string name="live_translate_t22">未授权屏幕捕获，无法开始</string>
     <string name="image_translate_t05">本机识别中（不走网络）…</string>
     <string name="engine_settings_t42">模型已加载，可以开始翻译了</string>
@@ -691,15 +697,15 @@
     <string name="immersive_menu_note">云端引擎会收到页面文字 · 单击球退出</string>
     <string name="immersive_title">沉浸翻译</string>
     <string name="immersive_setup">开启悬浮球快捷菜单</string>
-    <string name="immersive_ready">长按悬浮球进入，单击「原」退出</string>
-    <string name="immersive_hint">译文覆盖原文，点按、滚动照常。</string>
+    <string name="immersive_ready">长按悬浮球进入，双击「原」打开阅读面板</string>
+    <string name="immersive_hint">按住「原」看原文，松开看译文。双击打开阅读面板。</string>
     <string name="immersive_original">原</string>
-    <string name="immersive_restore">恢复原文并结束沉浸翻译</string>
-    <string name="immersive_help">切到要阅读的应用，长按悬浮球，选择「沉浸翻译」。滚动停止后会更新译文。拖动悬浮球可调整位置，单击「原」退出。\n\n此模式会持续读取当前应用的可见文字。云端引擎会收到文字，可能计费。请避开敏感页面。\n\n开启快捷菜单后，长按悬浮球仍可选择输入翻译。</string>
+    <string name="immersive_restore">单击退出，按住查看原文，双击打开阅读面板</string>
+    <string name="immersive_help">切到要阅读的应用，长按悬浮球，选择「沉浸翻译」。滚动停止后会更新译文。拖动悬浮球可调整位置，单击「原」退出。\n\n此模式会持续读取当前应用的可见文字。云端引擎会收到文字，可能计费。请避开敏感页面。\n\n按住「原」临时查看原文，松开恢复。双击「原」查看双语对照、调整译文样式、框选区域或翻译草稿。</string>
     <string name="immersive_blocked">当前应用不可翻译，请检查应用过滤设置或切换至阅读页面</string>
     <string name="immersive_unavailable">无法开始沉浸翻译，请检查无障碍服务和悬浮窗权限</string>
     <string name="immersive_sensitive">检测到密码框，已退出沉浸翻译</string>
-    <string name="immersive_empty">没有可翻译的文字。图片可用双击框选，单击「原」退出</string>
+    <string name="immersive_empty">没有可翻译的文字。双击「原」调整区域，单击退出</string>
     <string name="immersive_failed">沉浸翻译已停止，请检查网络和翻译引擎配置</string>
     <string name="immersive_permission">检查权限</string>
     <string name="v2_rules">应用规则</string>
@@ -737,7 +743,7 @@
     <string name="v2_tone">AI 回复语气</string>
     <string name="v2_usage">翻译用量与费用</string>
     <string name="v2_speech">设备端语音识别</string>
-    <string name="v2_rules_intro">为每个应用设置自动阅读、聊天或手动模式。聊天模式下，输入内容后长按悬浮球直接预览草稿，确认后才翻译和替换，发送由你操作。</string>
+    <string name="v2_rules_intro">为每个应用设置自动阅读、聊天或手动模式。聊天模式下，输入内容后长按悬浮球预览草稿。阅读中可双击「原」选择翻译草稿，确认后才替换，发送由你操作。</string>
     <string name="v2_title1">阅读与交流</string>
     <string name="v2_title2">翻译与隐私</string>
     <string name="v2_title3">影音字幕</string>
@@ -789,7 +795,7 @@
     <string name="v2_live_on">字幕运行中</string>
     <string name="v2_history_hint">仅保留最近一次启动后的 1000 条字幕，退出进程或重新开录后清空。</string>
     <string name="v2_caption_stop_hint">系统通知或本页可随时停止采集。</string>
-    <string name="v2_shortcut_help">长按悬浮球可选择沉浸翻译、翻译草稿与其他工具。</string>
+    <string name="v2_shortcut_help">长按悬浮球选择沉浸翻译。阅读时按住「原」看原文，双击「原」查看双语对照、调整样式或框选区域。轻点面板中的句子可复制、朗读或重译。</string>
     <string name="v2_ocr">离线文字识别</string>
     <string name="v2_ocr_hint">内置中、日、韩及拉丁文字模型。源语言设为自动时，可指定常用模型。明确指定的源语言始终优先。</string>
     <string name="v2_unset">未设置单价</string>
@@ -806,7 +812,25 @@
     <string name="power_ready">已忽略电池优化</string>
     <string name="live_adjust">调整识别频率、译文样式与位置</string>
     <string name="live_collapse">收起高级设置</string>
-    <string name="theme_title">主题配色</string>
+    <string name="theme_title">主题与背景</string>
+    <string name="theme_background">背景图片</string>
+    <string name="theme_preview">全屏预览</string>
+    <string name="theme_exit_preview">轻触屏幕退出预览</string>
+    <string name="theme_river">青山渡</string>
+    <string name="theme_moon">月松湖</string>
+    <string name="theme_blossom">桃花笺</string>
+    <string name="theme_pick">选择图片</string>
+    <string name="theme_replace">更换图片</string>
+    <string name="theme_reset">关闭背景</string>
+    <string name="theme_transparency">图片透明度</string>
+    <string name="reading_sample">清晨，河畔一片静谧。\n远处的山渐渐清晰。</string>
+    <string name="reading_sample_pair">A quiet morning by the river.\n清晨，河畔一片静谧。</string>
+    <string name="reading_percent">%1$s  %2$d%%</string>
+    <string name="reading_paper">配色 · %1$s</string>
+    <string name="theme_percent">%1$d%%</string>
+    <string name="theme_hint">图片仅保存在本机，用于轻译应用内页面。透明度越高，图片越淡。</string>
+    <string name="theme_read_error">无法读取这张图片，请换一张试试</string>
+    <string name="theme_save_error">背景保存失败，请检查可用空间后重试</string>
     <string name="theme_jade">翡翠绿</string>
     <string name="theme_ocean">海洋蓝</string>
     <string name="theme_iris">鸢尾紫</string>
@@ -821,7 +845,7 @@
     <string name="mode_lost_toast">无障碍连接已断开。长按悬浮球选「沉浸翻译」，可改用 OCR。</string>
     <string name="mode_compat_help">兼容模式只读可见文字，不调用无障碍截屏取色。适合开启沉浸翻译后服务断开的设备。</string>
     <string name="mode_standard_help">标准模式在 Android 11 及以上会在本机截屏取色，使译文背景贴近原文。</string>
-    <string name="mode_ocr_help">支持单个应用共享时，建议只选要阅读的应用，便于译文跟随滚动。共享整个屏幕时，若画面包含译文，滑动时会暂时显示原文。\n\n授权后切到阅读页面，点「译」开始持续翻译，点「原」暂停并清除译文。长按按钮或从通知停止屏幕捕获。\n\n本机识别屏幕文字，图片不会发给翻译引擎。云端引擎会收到识别文字，可能计费。OCR 无法检测密码框或应用过滤规则，切换应用或输入敏感信息前请停止。</string>
+    <string name="mode_ocr_help">支持单个应用共享时，建议只选要阅读的应用，便于译文跟随滚动。共享整个屏幕时，若画面包含译文，滑动时会暂时显示原文。\n\n授权后切到阅读页面，点「译」开始持续翻译，点「原」暂停并清除译文。按住「原」临时看原文，双击「原」打开阅读面板。暂停后长按「译」或从通知停止屏幕捕获。\n\n本机识别屏幕文字，图片不会发给翻译引擎。云端引擎会收到识别文字，可能计费。OCR 无法检测密码框或应用过滤规则，切换应用或输入敏感信息前请停止。</string>
     <string name="mode_ocr_start">申请屏幕捕获</string>
     <string name="mode_ocr_idle">无需无障碍，授权后点「译」开始</string>
     <string name="mode_ocr_active">OCR 屏幕捕获中 · 点此管理</string>
@@ -831,11 +855,11 @@
     <string name="mode_ocr_button">译</string>
     <string name="mode_ocr_empty">暂未识别到可翻译文字，点「原」暂停</string>
     <string name="mode_ocr_error">OCR 沉浸翻译已停止，请检查捕获授权、悬浮窗和翻译引擎</string>
-    <string name="mode_ocr_pause">暂停翻译并显示原文</string>
+    <string name="mode_ocr_pause">单击暂停，按住查看原文，双击打开阅读面板</string>
     <string name="mode_ocr_play">开始 OCR 沉浸翻译</string>
     <string name="mode_ocr_notify">OCR 沉浸翻译 · 屏幕捕获中</string>
     <string name="mode_ocr_pending">等待点击「译」开始识别</string>
-    <string name="mode_ocr_reading">正在翻译屏幕文字，点「原」暂停</string>
+    <string name="mode_ocr_reading">点「原」暂停，按住看原文，双击打开阅读面板</string>
     <string name="mode_engine">检查翻译引擎</string>
     <string name="mode_confirm">使用此模式</string>
     <string name="smart_nodes">智能 · 优先使用标准模式</string>

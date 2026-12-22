@@ -41,7 +41,7 @@ class PermissionActivity : BaseActivity() {
                     .setMessage(
                         "Android 13 及以上，通过 APK 安装的应用默认无法直接开启无障碍服务。\n\n" +
                                 "如果稍后在无障碍页面看到「因安全原因，无法使用此应用」：\n\n" +
-                                "请到 系统设置 → 应用 → 译境 → 右上角 ⋮ 菜单 → " +
+                                "请到 系统设置 → 应用 → 轻译 → 右上角 ⋮ 菜单 → " +
                                 "「允许受限设置」，然后再回来开启无障碍。"
                     )
                     .setPositiveButton("知道了，去开启") { _, _ ->

@@ -50,24 +50,27 @@ internal fun Bitmap.blankRight(area: Rect, ink: OverlayInk, limit: Int): Int {
 /** The same label renderer serves screen reading, selected regions, photos and camera frames. */
 internal class TranslatedLabel(
     context: Context,
-    translation: String,
+    val translation: String,
     ink: OverlayInk,
     private val sourceHeight: Int,
     centered: Boolean = false,
     private val button: Boolean = false,
     fill: Bitmap? = null,
     source: SourceType? = null,
-    private val role: ReadingRole = ReadingRole.NORMAL
+    private val role: ReadingRole = ReadingRole.NORMAL,
+    private val style: ReadingStyle = ReadingStyle(),
+    original: String = ""
 ) : AppCompatTextView(context) {
     constructor(context: Context) : this(context, "", OverlayInk.fallback, 16)
 
     private val density = resources.displayMetrics.density
     private val minPx = minOf(9 * density, sourceHeight * 0.65f).roundToInt().coerceAtLeast(1)
     private val maxPx = minOf(source?.size?.toFloat() ?: (sourceHeight * 0.80f), density * when { button -> 18; role == ReadingRole.HEADING -> 34; role == ReadingRole.MESSAGE -> 21; else -> 28 })
-        .roundToInt().coerceAtLeast(minPx + 1)
+        .times(style.scale / 100f).roundToInt().coerceAtLeast(minPx + 1)
 
     init {
-        text = translation
+        text = if (style.paired && !button && original.isNotBlank() && sourceHeight >= 36 * density)
+            "$original\n$translation" else translation
         gravity = Gravity.CENTER_VERTICAL or if (centered || button) Gravity.CENTER_HORIZONTAL else Gravity.START
         includeFontPadding = false
         setTextSize(TypedValue.COMPLEX_UNIT_PX, maxPx.toFloat())
@@ -87,7 +90,9 @@ internal class TranslatedLabel(
                 else android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
         }
         ellipsize = TextUtils.TruncateAt.END
-        applyInk(ink, fill)
+        if (style.spacing != 100) setLineSpacing(0f, lineSpacingMultiplier * style.spacing / 100f)
+        applyInk(style.paper.ink ?: ink, if (style.paper == Paper.AUTO) fill else null)
+        background.alpha = style.opacity * 255 / 100
     }
 
     fun applyInk(ink: OverlayInk, fill: Bitmap?) {
@@ -114,6 +119,16 @@ internal class TranslatedLabel(
             setPadding(0, 0, 0, 0)
         }
         return extra
+    }
+
+    fun fitPair(width: Int, height: Int) {
+        if (!style.paired || text.toString() == translation) return
+        val measure = android.text.TextPaint(paint).apply { textSize = minPx.toFloat() }
+        val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, measure,
+            (width - paddingLeft - paddingRight).coerceAtLeast(1))
+            .setLineSpacing(0f, lineSpacingMultiplier).setIncludePad(false).build()
+        if (layout.height > height || (role == ReadingRole.HEADING && layout.lineCount > 2) ||
+            layout.lineCount > (height / (minPx * 1.15f)).toInt()) text = translation
     }
 
     fun fit(heightPx: Int, lines: Int = Int.MAX_VALUE) {

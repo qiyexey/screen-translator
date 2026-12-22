@@ -19,20 +19,20 @@ object WordLookup {
     private const val TAG = "ScreenTranslator"
 
     /** 处理了就返回 true（面板已显示词条）；返回 false 时调用方走普通翻译 */
-    suspend fun tryShow(text: String, mode: String): Boolean {
+    suspend fun tryShow(text: String, mode: String, pageDark: Boolean? = null): Boolean {
         if (!App.prefs.dictionaryMode) return false
         val word = text.trim()
         if (!DictEntry.isSingleWord(word)) return false
         val dict = TranslatorFactory.dictionary() ?: return false
 
-        OverlayService.updateAwait(word, "正在翻译…")
+        OverlayService.updateAwait(word, "正在翻译…", pageDark)
         val result = dict.lookup(word, App.prefs.targetLang, App.prefs.sourceLang)
         val entry = result.getOrElse { e ->
             if (e is CancellationException) throw e
             Log.i(TAG, "$mode 查词没结果，改走翻译：${e.javaClass.simpleName}")
             return false
         }
-        OverlayService.showDictAwait(entry)
+        OverlayService.showDictAwait(entry, pageDark)
         runCatching {
             HistoryStore.add(
                 source = word,

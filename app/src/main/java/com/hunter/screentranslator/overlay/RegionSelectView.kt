@@ -45,6 +45,7 @@ class RegionSelectView(
         y = 0
     }
 
+    internal var readingTip: String? = null
     private var startX = 0f
     private var startY = 0f
     private var endX = 0f
@@ -105,7 +106,7 @@ class RegionSelectView(
         val h = height.toFloat()
 
         // ===== 提示条 =====
-        val tip = "拖动框选要翻译的区域 · 松手即翻译 · 单击取消"
+        val tip = readingTip ?: "拖动框选要翻译的区域 · 松手即翻译 · 单击取消"
         val tipW = tipTextPaint.measureText(tip) + dpF(32f)
         val tipH = dpF(36f)
         val tipTop = dpF(48f)
@@ -115,6 +116,13 @@ class RegionSelectView(
         canvas.drawText(tip, w / 2 - tipTextPaint.measureText(tip) / 2, tipY, tipTextPaint)
 
         // ===== 呈现方式切换（v1.29.2）：点一下在「面板」与「覆盖原文」之间切 =====
+        if (readingTip == null) drawModeButtons(canvas, w, tipTop, tipH)
+
+        if (!dragging) return
+        drawSelection(canvas, w, h)
+    }
+
+    private fun drawModeButtons(canvas: Canvas, w: Float, tipTop: Float, tipH: Float) {
         val mixedAvailable = android.os.Build.VERSION.SDK_INT >= 30
         val mixed = if (App.prefs.regionMixedOcr) "混合识别：开" else "混合识别：关"
         val mixedW = if (mixedAvailable) tipTextPaint.measureText(mixed) + dpF(24f) else 0f
@@ -132,9 +140,9 @@ class RegionSelectView(
             canvas.drawRoundRect(mixedRect, tipH / 2, tipH / 2, if (App.prefs.regionMixedOcr) modeOnPaint else tipBgPaint)
             canvas.drawText(mixed, x + dpF(12f), modeY, tipTextPaint)
         }
+    }
 
-        if (!dragging) return
-
+    private fun drawSelection(canvas: Canvas, w: Float, h: Float) {
         val l = minOf(startX, endX)
         val t = minOf(startY, endY)
         val r = maxOf(startX, endX)

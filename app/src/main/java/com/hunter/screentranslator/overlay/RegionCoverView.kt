@@ -50,7 +50,8 @@ class RegionCoverView(
         val extra: Int = 0,
         val source: SourceType? = null,
         val role: ReadingRole = ReadingRole.NORMAL,
-        val translationKey: String = ""
+        val translationKey: String = "",
+        val original: String = ""
     )
 
     val wmParams: WindowManager.LayoutParams = WindowManager.LayoutParams().apply {
@@ -82,6 +83,11 @@ class RegionCoverView(
 
     private var lines: List<Line> = emptyList()
     private val chips = HashMap<Int, TranslatedLabel>()
+    internal var readingStyle = com.hunter.screentranslator.util.ReadingStyle()
+    internal fun pairs() = chips.keys.sorted().mapNotNull { i ->
+        val line = lines.getOrNull(i) ?: return@mapNotNull null
+        if (line.original.isBlank()) null else line to chips.getValue(i).translation
+    }
     private var peeking = false
 
     private val pendingStroke = Paint().apply {
@@ -172,6 +178,12 @@ class RegionCoverView(
         lines = updated
     }
 
+    internal fun publish(index: Int, line: Line, value: String) {
+        if (index !in lines.indices) return
+        lines = lines.toMutableList().apply { set(index, line) }
+        showChip(index, value)
+    }
+
     val hasTranslations: Boolean get() = chips.isNotEmpty()
 
     /** 把第 [index] 行的译文盖上去 */
@@ -207,8 +219,11 @@ class RegionCoverView(
         getLocationOnScreen(origin)
         val box = Rect(line.box).apply { offset(-origin[0], -origin[1]) }
         if (!box.intersect(0, 0, width, height) || box.height() < dp(10) || box.width() < dp(10)) return
-        val chip = TranslatedLabel(context, translated, line.ink, box.height(), line.centered, line.button, line.fill, line.source, line.role)
+        val chip = TranslatedLabel(context, translated, line.ink, box.height(), line.centered, line.button,
+            line.fill, line.source, line.role, readingStyle, line.original)
+        chip.visibility = if (peeking) INVISIBLE else VISIBLE
         box.right += chip.extraWidth(minOf(line.extra, width - box.right), box.width())
+        chip.fitPair(box.width(), box.height())
         chip.fit(box.height())
         chips.remove(index)?.let { removeView(it) }
         chips[index] = chip
@@ -229,7 +244,7 @@ class RegionCoverView(
         if (autoHideMs > 0) postDelayed(hideStatus, autoHideMs)
     }
 
-    private fun setPeek(active: Boolean) {
+    internal fun setPeek(active: Boolean) {
         if (peeking == active) return
         peeking = active
         chips.values.forEach { it.visibility = if (active) INVISIBLE else VISIBLE }

@@ -32,6 +32,6 @@ internal class ReadingPresentation(
             else -> ocr && line.centered
         }
         line.copy(role = role, centered = center, button = labels[i] in buttons || role == ReadingRole.BUTTON,
-            translationKey = plan.keys[i])
+            translationKey = plan.keys[i], original = labels[i].text)
     }
 }

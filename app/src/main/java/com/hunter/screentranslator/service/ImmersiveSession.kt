@@ -43,6 +43,35 @@ internal class ImmersiveSession(
     private val wm = service.getSystemService(AccessibilityService.WINDOW_SERVICE) as WindowManager
     private var layer: RegionCoverView? = null
     private var owner: String? = null
+    private var panel: com.hunter.screentranslator.overlay.ReadingPanel? = null
+    @Volatile private var area: com.hunter.screentranslator.util.ReadingArea? = null
+
+    fun peek(active: Boolean) {
+        layer?.setPeek(active)
+    }
+
+    fun openPanel() {
+        val view = layer ?: return
+        val pkg = owner ?: return
+        if (panel != null) return
+        val focused = service.windows.firstOrNull {
+            it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
+        }?.root ?: service.rootInActiveWindow
+        if (focused?.packageName?.toString() != pkg) return
+        dirty = false
+        refresh?.cancel()
+        tracking?.cancel()
+        render?.cancel()
+        view.setPeek(true)
+        panel = com.hunter.screentranslator.overlay.ReadingPanel(service, view, pkg, target, area, cache, { next ->
+            panel = null
+            area = next
+            clearPage()
+            view.setPeek(false)
+            schedule(150)
+        }, ::stop)
+        panel?.show()
+    }
     private var stable: Job? = null
     private var refresh: Job? = null
     private var render: Job? = null
@@ -82,6 +111,7 @@ internal class ImmersiveSession(
             hint(R.string.immersive_unavailable)
             return
         }
+        view.readingStyle = com.hunter.screentranslator.util.ReadingStyle.load(pkg)
         layer = view
         firstRead = true
         owner = pkg
@@ -101,6 +131,9 @@ internal class ImmersiveSession(
     fun stop() {
         if (!active) return
         owner = null
+        panel?.close()
+        panel = null
+        area = null
         normalTimeout?.let { timeout ->
             runCatching {
                 service.serviceInfo?.let { info ->
@@ -144,6 +177,10 @@ internal class ImmersiveSession(
         }
         if (event.packageName?.toString() != owner && service.rootInActiveWindow?.packageName?.toString() != owner) {
             stop()
+            return
+        }
+        if (panel != null) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName?.toString() == owner) stop()
             return
         }
         when (event.eventType) {
@@ -192,6 +229,7 @@ internal class ImmersiveSession(
             val box = Rect().also(node::getBoundsInScreen)
             if (!box.intersect(0, 0, width, height)) continue
             val next = RegionText(label.text, box.left, box.top, box.right, box.bottom)
+            if (area?.allows(next, width, height) == false) continue
             rows.add(next)
             handles[next] = node
             if (label in page.buttons) buttons.add(next)
@@ -344,7 +382,7 @@ internal class ImmersiveSession(
         visit(root, 0)
         if (sensitive) return null
         val safe = nodes.filter { n -> inputs.none { Rect.intersects(it, n.bounds()) } }
-        val labels = ImmersivePage.select(safe, width, height, target, App.prefs.skipSameLanguage)
+        val labels = ImmersivePage.select(safe, width, height, target, App.prefs.skipSameLanguage, area)
         return Page(root.windowId, labels, buttons.intersect(labels.toSet()), headings.intersect(labels.toSet())).also { page ->
             for (label in labels) handles[label]?.let { page.handles[label] = it }
         }
@@ -397,21 +435,26 @@ internal class ImmersiveSession(
             if (missing.isEmpty()) return
             // A neighbouring row can change the context of a still-visible translation.
             // Leave it in place until its replacement is ready.
-            val replacements = mutableMapOf<Int, String>()
+            val published = mutableSetOf<Int>()
             val translators = mutableMapOf<ReadingRole, Translator>()
             presentation.plan.render(missing, cache, { role, text ->
-                val translator = translators.getOrPut(role) { TranslatorFactory.reading(role) }
+                val translator = translators.getOrPut(role) { TranslatorFactory.reading(role, owner) }
                 if (!stillHere(page)) throw CancellationException()
                 val result = withContext(Dispatchers.IO) { translator.translate(text, dst, sourceLang = src) }
                 if (!stillHere(page)) throw CancellationException()
                 result
-            }) { i, value -> replacements[i] = value }
+            }) { i, value ->
+                // Publish completed blocks only while their verified page is still current.
+                if (current === page && panel == null) {
+                    view.publish(i, presentation.lines[i], value)
+                    published.add(i)
+                }
+            }
             coroutineContext.ensureActive()
             if (!stillHere(page)) return
-            val keep = page.labels.indices.filterNot { it in missing }.associateWith { it }
+            val keep = page.labels.indices.filter { it !in missing || it in published }.associateWith { it }
             view.retainRows(presentation.lines.map { it.box }, keep)
             view.updateLines(presentation.lines)
-            replacements.forEach { (index, value) -> view.showChip(index, value) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

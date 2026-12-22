@@ -1,5 +1,6 @@
 package com.hunter.screentranslator.ui
 
+import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.View
@@ -9,6 +10,8 @@ import android.widget.CheckedTextView
 import androidx.annotation.StringRes
 import androidx.annotation.StyleRes
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hunter.screentranslator.R
 import com.hunter.screentranslator.util.Experience
@@ -45,7 +48,19 @@ abstract class ThemedActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // 从设置返回时，栈里的旧页面也要应用新配色。
-        if (palette != Palette.current()) recreate()
+        if (palette != Palette.current()) {
+            recreate()
+            return
+        }
+        if (this !is BackgroundActivity) {
+            lifecycleScope.launch {
+                val content = findViewById<View>(android.R.id.content)
+                val background = ThemeBackground.load()
+                if (background != null || content.background is BackgroundDrawable) {
+                    content.background = background?.drawable(this@ThemedActivity)
+                }
+            }
+        }
     }
 
     protected fun showPalettePicker() {
@@ -85,6 +100,9 @@ abstract class ThemedActivity : AppCompatActivity() {
                     Experience.store.edit().putString(PALETTE_KEY, next.name).apply()
                     recreate()
                 }
+            }
+            .setNeutralButton(R.string.theme_background) { _, _ ->
+                startActivity(Intent(this, BackgroundActivity::class.java))
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
