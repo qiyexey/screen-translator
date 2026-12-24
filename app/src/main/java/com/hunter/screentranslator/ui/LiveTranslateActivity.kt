@@ -14,6 +14,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.slider.Slider
 import com.google.android.material.chip.Chip
 import com.hunter.screentranslator.overlay.CaptionStyle
+import com.hunter.screentranslator.overlay.LiveCaptionView
 import kotlin.math.roundToInt
 import com.hunter.screentranslator.App
 import com.hunter.screentranslator.R
@@ -37,6 +38,7 @@ import kotlinx.coroutines.launch
 class LiveTranslateActivity : BaseActivity() {
 
     private lateinit var b: ActivityLiveTranslateBinding
+    private lateinit var captionPreview: LiveCaptionView
 
     private val requestProjection = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         handleProjectionResult(it.resultCode, it.data)
@@ -122,7 +124,7 @@ class LiveTranslateActivity : BaseActivity() {
         refreshLastCrop()
         refreshDisplayMode()
         b.switchTouchable.isChecked = App.prefs.liveOverlayTouchable
-        b.captionPreview.applyStyle()
+        captionPreview.applyStyle()
         val size = App.prefs.liveCaptionSp
         b.tvTextScaleValue.text = if (size > 0) "${size}sp" else
             String.format(java.util.Locale.getDefault(), "%.2f×", App.prefs.liveTextScale)
@@ -196,7 +198,7 @@ class LiveTranslateActivity : BaseActivity() {
                 b.tvAlphaValue.text = getString(R.string.format_percentage, (v * 100).toInt())
                 if (fromUser) {
                     App.prefs.liveOverlayAlpha = v
-                    b.captionPreview.applyStyle()
+                    captionPreview.applyStyle()
                     LiveTranslateService.sendAction(this@LiveTranslateActivity, LiveTranslateService.ACTION_REPOSITION)
                 }
             }
@@ -243,7 +245,7 @@ class LiveTranslateActivity : BaseActivity() {
                 if (fromUser) {
                     App.prefs.liveCaptionSp = 0
                     App.prefs.liveTextScale = v
-                    b.captionPreview.applyStyle()
+                    captionPreview.applyStyle()
                     LiveTranslateService.sendAction(this@LiveTranslateActivity, LiveTranslateService.ACTION_REPOSITION)
                 }
             }
@@ -295,7 +297,7 @@ class LiveTranslateActivity : BaseActivity() {
             "cinema" -> R.string.caption_cinema_help
             else -> R.string.caption_hint
         })
-        b.captionPreview.applyStyle()
+        captionPreview.applyStyle()
         b.seekPanelW.value = prefs.livePanelWPercent.toFloat()
         b.seekPanelH.value = prefs.livePanelHPercent.toFloat()
         b.seekNudgeX.value = (prefs.liveNudgeX + NUDGE_MAX).toFloat().coerceIn(0f, b.seekNudgeX.valueTo)
@@ -303,6 +305,9 @@ class LiveTranslateActivity : BaseActivity() {
     }
 
     private fun setupCaptionPreview() {
+        // XML inflation would keep the overlay class name in the release mapping.
+        captionPreview = LiveCaptionView(this)
+        b.captionPreviewHost.addView(captionPreview)
         val modes = listOf("panel" to R.string.caption_mode_panel, "native" to R.string.caption_mode_native,
             "cinema" to R.string.caption_mode_cinema)
         for ((mode, label) in modes) {
@@ -321,8 +326,8 @@ class LiveTranslateActivity : BaseActivity() {
                 }
             }
         }
-        b.captionPreview.applyStyle()
-        b.captionPreview.show(getString(R.string.caption_sample))
+        captionPreview.applyStyle()
+        captionPreview.show(getString(R.string.caption_sample))
         val selected = CaptionStyle.entries.find { it.name == App.prefs.liveCaptionStyle } ?: CaptionStyle.MIST
         for (style in CaptionStyle.entries) {
             val chip = Chip(this).apply {
@@ -349,7 +354,7 @@ class LiveTranslateActivity : BaseActivity() {
             chip.setOnCheckedChangeListener { _, checked ->
                 if (checked) {
                     App.prefs.liveCaptionStyle = style.name
-                    b.captionPreview.applyStyle()
+                    captionPreview.applyStyle()
                     LiveTranslateService.sendAction(this, LiveTranslateService.ACTION_REPOSITION)
                 }
             }
@@ -361,7 +366,7 @@ class LiveTranslateActivity : BaseActivity() {
         b.switchCoverMode.isChecked = App.prefs.liveOverlayMode == LiveOverlayMode.COVER
         b.switchCoverMode.setOnCheckedChangeListener { _, checked ->
             App.prefs.liveOverlayMode = if (checked) LiveOverlayMode.COVER else LiveOverlayMode.EDGE
-            b.captionPreview.applyStyle()
+            captionPreview.applyStyle()
             // 立刻按新模式重摆叠层
             LiveTranslateService.sendAction(this, LiveTranslateService.ACTION_REPOSITION)
             toast(if (checked) "原位覆盖：译文会压在原文上，代价是周期性闪烁" else "已切回贴边：不遮挡原文，不闪")

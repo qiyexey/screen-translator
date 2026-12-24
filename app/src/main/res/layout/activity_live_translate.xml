@@ -348,8 +348,8 @@
                 app:singleSelection="true"
                 app:selectionRequired="true" />
 
-            <com.hunter.screentranslator.overlay.LiveCaptionView
-                android:id="@+id/captionPreview"
+            <FrameLayout
+                android:id="@+id/captionPreviewHost"
                 android:layout_width="match_parent"
                 android:layout_height="104dp"
                 android:layout_marginTop="10dp" />
