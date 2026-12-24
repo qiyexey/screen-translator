@@ -108,8 +108,8 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
      * @return 裁好的位图（调用方负责在不再使用后 recycle）；无可用帧或出错返回 null
      */
     @Synchronized
-    fun grabRoi(screenRoi: Rect?): Bitmap? {
-        val full = acquireFull() ?: return null
+    fun grabRoi(screenRoi: Rect?, allowStatic: Boolean = false): Bitmap? {
+        val full = acquireFull(allowStatic) ?: return null
         return try {
             val fw = frameWidth
             val fh = frameHeight
@@ -151,7 +151,7 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
         }
     }
 
-    private fun acquireFull(): Bitmap? {
+    private fun acquireFull(allowStatic: Boolean = false): Bitmap? {
         if (!running) return null
         // 旋转 / 折叠屏展开后，旧尺寸的 VirtualDisplay 会被 AUTO_MIRROR 加黑边塞进去，
         // 而 Roi.toFrameCoords 按宽高分别缩放 → 裁出来的区域整体错位。
@@ -161,7 +161,9 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
 
         var img: Image? = null
         return try {
-            img = r.acquireLatestImage() ?: return null   // 还没有新帧：本轮跳过
+            // A static, single-app projection can stop producing frames once typing ends.
+            // Only a pending edge-mode confirmation may compare against the last capture.
+            img = r.acquireLatestImage() ?: return if (allowStatic) fullBmp else null
             val plane = img.planes.firstOrNull() ?: return null
             val buf = plane.buffer
             val pixelStride = plane.pixelStride
@@ -196,7 +198,7 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
     private fun frameSizeFor(sw: Int, sh: Int): Pair<Int, Int> {
         val longSide = max(sw, sh)
         // Preserve small glyphs in reading mode, with a pixel budget for tablets.
-        val scale = if (reading) minOf(1f, 2560f / longSide, kotlin.math.sqrt(3_000_000f / sw / sh))
+        val scale = if (reading || com.hunter.screentranslator.App.prefs.gameDialogue) minOf(1f, 2560f / longSide, kotlin.math.sqrt(3_000_000f / sw / sh))
             else minOf(1f, MAX_LONG_SIDE.toFloat() / longSide)
         return (sw * scale).roundToInt().coerceAtLeast(2) to (sh * scale).roundToInt().coerceAtLeast(2)
     }

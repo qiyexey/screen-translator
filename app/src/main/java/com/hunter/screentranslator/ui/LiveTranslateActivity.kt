@@ -12,11 +12,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.slider.Slider
+import com.google.android.material.chip.Chip
+import com.hunter.screentranslator.overlay.CaptionStyle
+import kotlin.math.roundToInt
 import com.hunter.screentranslator.App
 import com.hunter.screentranslator.R
 import com.hunter.screentranslator.api.TranslationEngine
 import com.hunter.screentranslator.api.EngineReadiness
 import com.hunter.screentranslator.databinding.ActivityLiveTranslateBinding
+import com.hunter.screentranslator.databinding.LiveCropPreviewBinding
 import com.hunter.screentranslator.service.LiveTranslateService
 import com.hunter.screentranslator.util.EdgeToEdge
 import com.hunter.screentranslator.util.LiveOverlayMode
@@ -54,11 +58,18 @@ class LiveTranslateActivity : BaseActivity() {
             b.adjustments.visibility = if (expanded) View.VISIBLE else View.GONE
             b.adjust.setText(if (expanded) R.string.live_collapse else R.string.live_adjust)
         }
+        setupCaptionPreview()
         setupSliders()
         setupSwitch()
+        b.switchGameMemory.isChecked = App.prefs.gameMemory
+        b.switchGameMemory.setOnCheckedChangeListener { _, enabled -> App.prefs.gameMemory = enabled }
         b.switchGameDialogue.isChecked = App.prefs.gameDialogue
         b.switchGameDialogue.setOnCheckedChangeListener { _, checked ->
             App.prefs.gameDialogue = checked
+            refreshDisplayMode()
+            LiveTranslateService.sendAction(this, LiveTranslateService.ACTION_REPOSITION)
+            b.seekInterval.value = msToStep(App.prefs.liveIntervalMs).toFloat()
+            b.tvIntervalValue.text = getString(R.string.format_ms, App.prefs.liveIntervalMs)
             refresh()
         }
 
@@ -89,7 +100,7 @@ class LiveTranslateActivity : BaseActivity() {
             LiveTranslateService.sendAction(this, LiveTranslateService.ACTION_OCR_TEST)
             moveTaskToBack(true)
         }
-        // v1.15.9：临时拖动模式 —— 拖完自动恢复"不吃触摸"，不会长期挡住游戏操作
+        // 调整时可连续拖动，点完成或超时恢复触摸穿透。
         b.btnDrag.setOnClickListener {
             if (!LiveTranslateService.isRunning()) {
                 toast(getString(R.string.live_translate_t23))
@@ -109,6 +120,12 @@ class LiveTranslateActivity : BaseActivity() {
         super.onResume()
         refresh()
         refreshLastCrop()
+        refreshDisplayMode()
+        b.switchTouchable.isChecked = App.prefs.liveOverlayTouchable
+        b.captionPreview.applyStyle()
+        val size = App.prefs.liveCaptionSp
+        b.tvTextScaleValue.text = if (size > 0) "${size}sp" else
+            String.format(java.util.Locale.getDefault(), "%.2f×", App.prefs.liveTextScale)
     }
 
     /**
@@ -116,19 +133,19 @@ class LiveTranslateActivity : BaseActivity() {
      * 这是唯一能把"选区/坐标错"和"模型读错/编造"分开的证据 ——
      * 光看译文和游戏画面对不上，两种可能长得一模一样。
      */
+    private var lastCrop: LiveCropPreviewBinding? = null
+
     private fun refreshLastCrop() {
         val f = java.io.File(cacheDir, LiveTranslateService.LAST_CROP_NAME)
-        b.cropPreview.visibility = View.GONE
-        if (!f.exists()) {
-            b.ivLastCrop.setImageDrawable(null)
+        val bmp = if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.absolutePath) else null
+        if (bmp == null) {
+            lastCrop?.ivLastCrop?.setImageDrawable(null)
+            lastCrop?.root?.visibility = View.GONE
             return
         }
-        val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath)
-        if (bmp == null) b.ivLastCrop.setImageDrawable(null)
-        else {
-            b.ivLastCrop.setImageBitmap(bmp)
-            b.cropPreview.visibility = View.VISIBLE
-        }
+        val preview = lastCrop ?: LiveCropPreviewBinding.bind(b.cropPreview.inflate()).also { lastCrop = it }
+        preview.ivLastCrop.setImageBitmap(bmp)
+        preview.root.visibility = View.VISIBLE
     }
 
     // ==================== 参数 ====================
@@ -170,7 +187,7 @@ class LiveTranslateActivity : BaseActivity() {
 
         // 译文面板外观（v1.15.19）
         b.seekAlpha.valueTo = (((1f - 0.15f) * 100).toInt()).toFloat()  // 15% ~ 100%
-        b.seekAlpha.value = (((App.prefs.liveOverlayAlpha - 0.15f) * 100).toInt()).toFloat().coerceIn(0f, 85f)
+        b.seekAlpha.value = ((App.prefs.liveOverlayAlpha - 0.15f) * 100).roundToInt().toFloat().coerceIn(0f, 85f)
         b.tvAlphaValue.text = getString(R.string.format_percentage, (App.prefs.liveOverlayAlpha * 100).toInt())
         b.seekAlpha.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
@@ -179,6 +196,7 @@ class LiveTranslateActivity : BaseActivity() {
                 b.tvAlphaValue.text = getString(R.string.format_percentage, (v * 100).toInt())
                 if (fromUser) {
                     App.prefs.liveOverlayAlpha = v
+                    b.captionPreview.applyStyle()
                     LiveTranslateService.sendAction(this@LiveTranslateActivity, LiveTranslateService.ACTION_REPOSITION)
                 }
             }
@@ -200,8 +218,8 @@ class LiveTranslateActivity : BaseActivity() {
             }
         })
 
-        b.seekPanelH.valueTo = (40).toFloat()
-        b.seekPanelH.value = (App.prefs.livePanelHPercent).toFloat().coerceIn(0f, 40f)
+        b.seekPanelH.valueTo = 100f
+        b.seekPanelH.value = App.prefs.livePanelHPercent.toFloat()
         b.tvPanelHValue.text = fmt(App.prefs.livePanelHPercent, "%")
         b.seekPanelH.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
@@ -214,8 +232,8 @@ class LiveTranslateActivity : BaseActivity() {
             }
         })
 
-        b.seekTextScale.valueTo = (((1.8f - 0.6f) * 100).toInt()).toFloat()  // 0.6x ~ 1.8x
-        b.seekTextScale.value = (((App.prefs.liveTextScale - 0.6f) * 100).toInt()).toFloat().coerceIn(0f, 120f)
+        b.seekTextScale.valueTo = 120f  // 0.6x ~ 1.8x
+        b.seekTextScale.value = ((App.prefs.liveTextScale - 0.6f) * 100).roundToInt().toFloat().coerceIn(0f, 120f)
         b.tvTextScaleValue.text = String.format(java.util.Locale.getDefault(), "%.2f×", App.prefs.liveTextScale)
         b.seekTextScale.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
@@ -223,7 +241,9 @@ class LiveTranslateActivity : BaseActivity() {
                 val v = 0.6f + progress / 100f
                 b.tvTextScaleValue.text = String.format(java.util.Locale.getDefault(), "%.2f×", v)
                 if (fromUser) {
+                    App.prefs.liveCaptionSp = 0
                     App.prefs.liveTextScale = v
+                    b.captionPreview.applyStyle()
                     LiveTranslateService.sendAction(this@LiveTranslateActivity, LiveTranslateService.ACTION_REPOSITION)
                 }
             }
@@ -231,7 +251,7 @@ class LiveTranslateActivity : BaseActivity() {
 
         // 位置微调：0 位对应进度 NUDGE_MAX，范围 -NUDGE_MAX .. +NUDGE_MAX
         b.seekNudgeX.valueTo = (NUDGE_MAX * 2).toFloat()
-        b.seekNudgeX.value = (App.prefs.liveNudgeX + NUDGE_MAX).toFloat().coerceIn(0f, 160f)
+        b.seekNudgeX.value = (App.prefs.liveNudgeX + NUDGE_MAX).toFloat().coerceIn(0f, b.seekNudgeX.valueTo)
         b.tvNudgeXValue.text = getString(R.string.format_dp, App.prefs.liveNudgeX)
         b.seekNudgeX.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
@@ -247,7 +267,7 @@ class LiveTranslateActivity : BaseActivity() {
         })
 
         b.seekNudgeY.valueTo = (NUDGE_MAX * 2).toFloat()
-        b.seekNudgeY.value = (App.prefs.liveNudgeY + NUDGE_MAX).toFloat().coerceIn(0f, 160f)
+        b.seekNudgeY.value = (App.prefs.liveNudgeY + NUDGE_MAX).toFloat().coerceIn(0f, b.seekNudgeY.valueTo)
         b.tvNudgeYValue.text = getString(R.string.format_dp, App.prefs.liveNudgeY)
         b.seekNudgeY.addOnChangeListener(object : SimpleSliderListener() {
             override fun onValueChange(slider: Slider, value: Float, fromUser: Boolean) {
@@ -262,11 +282,86 @@ class LiveTranslateActivity : BaseActivity() {
         })
     }
 
+    private fun refreshDisplayMode() {
+        val prefs = App.prefs
+        val mode = prefs.activeDisplay
+        b.captionModes.visibility = if (prefs.gameDialogue) View.VISIBLE else View.GONE
+        b.captionColors.visibility = if (mode == "panel") View.VISIBLE else View.GONE
+        b.switchCoverMode.visibility = b.captionColors.visibility
+        b.coverHint.visibility = b.captionColors.visibility
+        b.seekAlpha.isEnabled = mode != "native"
+        b.captionHint.setText(when (mode) {
+            "native" -> R.string.caption_native_help
+            "cinema" -> R.string.caption_cinema_help
+            else -> R.string.caption_hint
+        })
+        b.captionPreview.applyStyle()
+        b.seekPanelW.value = prefs.livePanelWPercent.toFloat()
+        b.seekPanelH.value = prefs.livePanelHPercent.toFloat()
+        b.seekNudgeX.value = (prefs.liveNudgeX + NUDGE_MAX).toFloat().coerceIn(0f, b.seekNudgeX.valueTo)
+        b.seekNudgeY.value = (prefs.liveNudgeY + NUDGE_MAX).toFloat().coerceIn(0f, b.seekNudgeY.valueTo)
+    }
+
+    private fun setupCaptionPreview() {
+        val modes = listOf("panel" to R.string.caption_mode_panel, "native" to R.string.caption_mode_native,
+            "cinema" to R.string.caption_mode_cinema)
+        for ((mode, label) in modes) {
+            val chip = Chip(this).apply {
+                id = View.generateViewId()
+                isCheckable = true
+                setText(label)
+            }
+            b.captionModes.addView(chip)
+            if (App.prefs.gameDisplay == mode) b.captionModes.check(chip.id)
+            chip.setOnCheckedChangeListener { _, checked ->
+                if (checked && App.prefs.gameDisplay != mode) {
+                    App.prefs.gameDisplay = mode
+                    refreshDisplayMode()
+                    LiveTranslateService.sendAction(this, LiveTranslateService.ACTION_REPOSITION)
+                }
+            }
+        }
+        b.captionPreview.applyStyle()
+        b.captionPreview.show(getString(R.string.caption_sample))
+        val selected = CaptionStyle.entries.find { it.name == App.prefs.liveCaptionStyle } ?: CaptionStyle.MIST
+        for (style in CaptionStyle.entries) {
+            val chip = Chip(this).apply {
+                id = View.generateViewId()
+                isCheckable = true
+                chipBackgroundColor = android.content.res.ColorStateList.valueOf(0xff000000.toInt() or style.end)
+                chipStrokeColor = android.content.res.ColorStateList.valueOf(0x88000000.toInt() or style.accent)
+                val ink = 0xff000000.toInt() or style.ink
+                setTextColor(ink)
+                isCheckedIconVisible = true
+                checkedIconTint = android.content.res.ColorStateList.valueOf(ink)
+                setText(when (style) {
+                    CaptionStyle.MIST -> R.string.caption_mist
+                    CaptionStyle.MINT -> R.string.caption_mint
+                    CaptionStyle.LILAC -> R.string.caption_lilac
+                    CaptionStyle.TIDE -> R.string.caption_tide
+                    CaptionStyle.IRIS -> R.string.caption_iris
+                    CaptionStyle.PAPER -> R.string.caption_paper
+                    CaptionStyle.NIGHT -> R.string.caption_night
+                })
+            }
+            b.captionColors.addView(chip)
+            if (selected == style) b.captionColors.check(chip.id)
+            chip.setOnCheckedChangeListener { _, checked ->
+                if (checked) {
+                    App.prefs.liveCaptionStyle = style.name
+                    b.captionPreview.applyStyle()
+                    LiveTranslateService.sendAction(this, LiveTranslateService.ACTION_REPOSITION)
+                }
+            }
+        }
+    }
+
     private fun setupSwitch() {
         // 原位覆盖 = 会闪；默认贴边不遮（不闪）
         b.switchCoverMode.isChecked = App.prefs.liveOverlayMode == LiveOverlayMode.COVER
         b.switchCoverMode.setOnCheckedChangeListener { _, checked ->
             App.prefs.liveOverlayMode = if (checked) LiveOverlayMode.COVER else LiveOverlayMode.EDGE
+            b.captionPreview.applyStyle()
             // 立刻按新模式重摆叠层
             LiveTranslateService.sendAction(this, LiveTranslateService.ACTION_REPOSITION)
             toast(if (checked) "原位覆盖：译文会压在原文上，代价是周期性闪烁" else "已切回贴边：不遮挡原文，不闪")
@@ -274,9 +369,10 @@ class LiveTranslateActivity : BaseActivity() {
 
         b.switchTouchable.isChecked = App.prefs.liveOverlayTouchable
         b.switchTouchable.setOnCheckedChangeListener { _, checked ->
+            if (App.prefs.liveOverlayTouchable == checked) return@setOnCheckedChangeListener
             App.prefs.liveOverlayTouchable = checked
             LiveTranslateService.sendAction(this, LiveTranslateService.ACTION_REPOSITION)
-            toast(if (checked) "叠层可触摸：会拦住那一块的点击" else "叠层不再吃触摸")
+            toast(if (checked) "双指缩放，单指移动，轻点调整字号" else "叠层不再吃触摸")
         }
     }
 
@@ -363,6 +459,11 @@ class LiveTranslateActivity : BaseActivity() {
     // ==================== 状态刷新 ====================
 
     private fun refresh() {
+        val contextual = com.hunter.screentranslator.util.Experience.contextual
+        b.switchGameMemory.visibility = if (App.prefs.gameDialogue) View.VISIBLE else View.GONE
+        b.gameMemoryHint.visibility = b.switchGameMemory.visibility
+        b.switchGameMemory.isEnabled = contextual
+        b.gameMemoryHint.setText(if (contextual) R.string.game_memory_hint else R.string.game_memory_disabled)
         val phase = LiveTranslateService.state.value.phase
         val running = phase != LiveTranslateService.Phase.STOPPED
         val busy = phase == LiveTranslateService.Phase.STARTING || phase == LiveTranslateService.Phase.STOPPING

@@ -24,6 +24,7 @@ object HttpClients {
     /** 通用翻译（Google / Microsoft / DeepL / 百度 / 彩云）：请求小、响应快 */
     val standard: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor(GameRequest.interceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             // callTimeout 是整次调用的总时长上限；readTimeout 只是两次读之间的间隔，

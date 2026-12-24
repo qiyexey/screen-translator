@@ -26,7 +26,8 @@ open class OpenAICompatibleTranslator(
     private val client: OkHttpClient = HttpClients.llm,
     /** v1.29.0 自定义术语表：用到的那几条写进提示词 */
     private val glossary: List<Glossary.Entry> = emptyList(),
-    private val tone: String = ""
+    private val tone: String = "",
+    private val history: List<Pair<String, String>> = emptyList()
 ) : Translator, DictionaryLookup {
 
     /**
@@ -128,8 +129,10 @@ open class OpenAICompatibleTranslator(
                         put(JSONObject().apply {
                             put("role", "system")
                             put("content", buildSystemPrompt(targetName, sourceName) +
-                                tone + Glossary.promptSection(text, glossary))
+                                tone + (if (history.isEmpty()) "" else "\n前文只供理解指代和统一译名，术语表优先。仅翻译最后一条用户消息。") +
+                            Glossary.promptSection(text, glossary))
                         })
+                        addGameHistory(history)
                         put(JSONObject().apply {
                             put("role", "user")
                             put("content", text)

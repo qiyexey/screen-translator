@@ -23,9 +23,19 @@ import com.hunter.screentranslator.App
 import com.hunter.screentranslator.R
 import com.hunter.screentranslator.ui.MainActivity
 import com.hunter.screentranslator.util.GameDialogue
+import com.hunter.screentranslator.util.GameAppearance
+import com.hunter.screentranslator.util.GamePace
+import com.hunter.screentranslator.api.HyMtRuntime
+import com.hunter.screentranslator.api.TranslationEngine
+import com.hunter.screentranslator.util.GameMemory
+import com.hunter.screentranslator.util.Experience
+import com.hunter.screentranslator.util.GameStrokes
+import com.hunter.screentranslator.util.GameTranslationQueue
+import kotlinx.coroutines.sync.Mutex
 import com.hunter.screentranslator.api.EngineReadiness
 import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.overlay.LiveOverlayView
+import kotlin.math.roundToInt
 import com.hunter.screentranslator.overlay.RoiPickerView
 import com.hunter.screentranslator.ui.LiveTranslateActivity
 import com.hunter.screentranslator.util.FrameGrabber
@@ -110,8 +120,6 @@ class LiveTranslateService : Service() {
     /** 本机 OCR 连续没认出文字的轮数（只用于日志，不打扰用户） */
     private var ocrEmptyStreak = 0
 
-    /** 拖动模式的自动结束任务 */
-    private var dragJob: Job? = null
 
     private val signature = FrameSignature()
 
@@ -140,6 +148,65 @@ class LiveTranslateService : Service() {
     /** 连续失败计数：连续失败时退避，避免对着同一张无法识别的图反复烧请求 */
     private val retry = TranslationRetry()
     private val dialogue = GameDialogue()
+    private val pace = GamePace()
+    private var candidateLook: GameAppearance? = null
+    private var referenceStrokes: GameStrokes? = null
+    private val backgroundGuard = GameStrokes.BackgroundGuard()
+    // Own at most one small crop, only until the next confirmation frame.
+    private var pendingCrop: Bitmap? = null
+
+    private val gameGate = Mutex()
+    private val gameMemory = GameMemory()
+    private val rememberDialogue get() = App.prefs.gameMemory && Experience.contextual
+    private var gameQueue: GameTranslationQueue? = null
+
+    private fun gameTranslations(epoch: Long): GameTranslationQueue =
+        gameQueue ?: GameTranslationQueue(scope, gameGate, translate = { text ->
+            if (!isRequestCurrent(epoch)) throw CancellationException()
+            val target = App.prefs.targetLang
+            val source = App.prefs.sourceLang
+            val history = if (rememberDialogue) gameMemory.history(text, SystemClock.elapsedRealtime()) else emptyList()
+            val cache = App.prefs.cacheEnabled
+            val hit = if (cache) gameMemory.cached(text, history) else null
+            if (hit != null) Result.success(hit) else {
+                requestCount++
+                notifyState()
+                val response = withContext(Dispatchers.IO) {
+                    TranslatorFactory.game(history).translate(text, target, sourceLang = source)
+                }
+                if (cache && isRequestCurrent(epoch)) response.getOrNull()?.let { gameMemory.remember(text, history, it) }
+                response
+            }
+        }, deliver = { text, result ->
+            if (isRequestCurrent(epoch)) {
+                val out = result.getOrNull()?.trim()
+                if (out.isNullOrEmpty()) {
+                    overlay?.showMessage("游戏对话 · 翻译失败", result.exceptionOrNull()?.message.orEmpty().take(60))
+                    scheduleRetry()
+                } else {
+                    retry.reset()
+                    val shown = if (rememberDialogue) gameMemory.accept(
+                        text, out, SystemClock.elapsedRealtime(), App.prefs.glossaryEntries()
+                    ) else out
+                    overlay?.showResult(shown)
+                    if (App.prefs.ttsAutoSpeak) runCatching { Speaker.speakContent(this, text, shown) }
+                    notifyState()
+                }
+            }
+        }).also { gameQueue = it }
+
+    private fun resetDialogue() {
+        pace.reset()
+        candidateLook = null
+        gameMemory.clear()
+        backgroundGuard.reset()
+        referenceStrokes = null
+        gameQueue?.clear()
+        gameQueue = null
+        dialogue.reset()
+        pendingCrop?.recycle()
+        pendingCrop = null
+    }
     private val session = TranslationSession()
 
     @Volatile private var paused = false
@@ -178,6 +245,7 @@ class LiveTranslateService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 mutableState.value = UiState(Phase.STOPPING, requestCount)
+                resetDialogue()
                 session.invalidate()
                 stopSelf()
                 return START_NOT_STICKY
@@ -185,6 +253,7 @@ class LiveTranslateService : Service() {
             ACTION_PAUSE -> {
                 if (!running) { stopSelf(); return START_NOT_STICKY }
                 paused = true
+                resetDialogue()
                 session.invalidate()
                 overlay?.setStatus("已暂停")
                 notifyState()
@@ -215,7 +284,10 @@ class LiveTranslateService : Service() {
             }
             ACTION_DRAG -> {
                 if (!running) { stopSelf(); return START_NOT_STICKY }
-                enterDragMode()
+                if (!picking && regionSelect == null) {
+                    if (Roi.parse(App.prefs.liveRoi) == null) notice("尚未框选翻译区域", "请先框选，再调整")
+                    else overlay?.edit(true)
+                }
                 return START_STICKY
             }
             ACTION_REPOSITION -> {
@@ -225,7 +297,7 @@ class LiveTranslateService : Service() {
                 overlay?.applyTouchable()
                 Roi.parse(App.prefs.liveRoi)?.let {
                     appliedRoi = null
-                    overlay?.applyGeometry(displayRect(it), windowManager)
+                    placeOverlay(it)
                 }
                 return START_STICKY
             }
@@ -311,10 +383,14 @@ class LiveTranslateService : Service() {
             return START_NOT_STICKY
         }
         notifyState()
+        if (App.prefs.gameDialogue && App.prefs.engine == TranslationEngine.HYMT_LOCAL.key &&
+            App.prefs.readiness() is EngineReadiness.Ready && !HyMtRuntime.isLoaded) {
+            scope.launch(Dispatchers.IO) { HyMtRuntime.preload() }
+        }
         startLoop()
         val saved = setRoiFromPrefs()
         if (saved != null) {
-            overlay?.applyGeometry(displayRect(saved), windowManager)
+            placeOverlay(saved)
         } else {
             // 没有可用选区就直接把框选器拉起来。Android 会把通知上的动作折叠起来，
             // 只写一句"点通知里的框选区域"，用户十有八九找不到（实测反馈）。
@@ -330,8 +406,12 @@ class LiveTranslateService : Service() {
     private fun addOverlay() {
         if (overlay != null) return
         runCatching {
-            overlay = LiveOverlayView(this).also {
-                it.attachToWindow(windowManager)
+            overlay = LiveOverlayView(this, windowManager) { box ->
+                Roi.parse(App.prefs.liveRoi)?.let { roi ->
+                    saveLayoutFromDrag(roi, box.x, box.y, box.width, box.height)
+                }
+            }.also {
+                it.attachToWindow()
                 it.showMessage("实时翻译 · 等待第一帧", "")
             }
         }.onFailure { Log.e(TAG, "叠层添加失败: $it") }
@@ -364,11 +444,16 @@ class LiveTranslateService : Service() {
      *
      * `cover` 模式仍返回选区本身，保留"原位覆盖"的观感，代价是会闪。
      */
+    private fun placeOverlay(roi: Rect) {
+        val dm = screenMetrics()
+        overlay?.applyGeometry(displayRect(roi), roi, dm.widthPixels, dm.heightPixels)
+    }
+
     private fun displayRect(roi: Rect): Rect {
         // 先在"不含微调"的原始选区和自动策略下算出基准位置，
         // 再叠加用户微调 —— 这样"拖动 → 反算微调"才有唯一解。
         val placed = autoPlacement(roi)
-        val dm = resources.displayMetrics
+        val dm = screenMetrics()
         val d = dm.density
 
         // 尺寸：滑杆为 0 时跟随选区（默认，行为不变），否则按屏宽/屏高百分比取
@@ -387,13 +472,15 @@ class LiveTranslateService : Service() {
     /** 自动摆放（不含微调）：按选区和当前模式算出基准矩形 */
     private fun autoPlacement(roi: Rect): Rect {
         val base = roi
-        if (App.prefs.liveOverlayMode == LiveOverlayMode.COVER) return base
+        val mode = App.prefs.activeDisplay
+        if (mode == "native" || (mode == "panel" && App.prefs.liveOverlayMode == LiveOverlayMode.COVER)) return base
         val dm = screenMetrics()
         val gap = dp(6)
         // 高度不能直接沿用选区高度：译文行数常常比原文多（日文一句话译成中文可能两三行），
         // 沿用就会把译文截断（实测出现过只显示"各显示器"这种半句）。
         // 贴边模式下叠层不影响取帧，所以可以放心给足空间。
-        val h = base.height().coerceIn(dp(96), dm.heightPixels / 3)
+        val maxHeight = (dm.heightPixels / 3).coerceAtLeast(1)
+        val h = base.height().coerceIn(minOf(dp(96), maxHeight), maxHeight)
         // v1.15.8：改成**选余量更大的一侧**，而不是"上方优先"。
         // 原先上方一有位置就用上方，于是对话框在下半屏时，译文正好压在游戏画面上
         // （用户反馈"很容易就盖住游戏画面"）。而模拟器竖屏下游戏画面通常只占上半屏，
@@ -405,6 +492,10 @@ class LiveTranslateService : Service() {
         } else {
             (base.top - gap - h).coerceAtLeast(0)
         }
+        if (mode == "cinema") {
+            val margin = (dm.widthPixels * .05f).toInt()
+            return Rect(margin, top, dm.widthPixels - margin, top + h)
+        }
         return Rect(base.left, top, base.right, top + h)
     }
 
@@ -414,9 +505,7 @@ class LiveTranslateService : Service() {
             notice("尚未框选翻译区域", "点通知里的「框选区域」拖一个框")
             return null
         }
-        val dm = DisplayMetrics().also {
-            (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(it)
-        }
+        val dm = screenMetrics()
         if (!Roi.isValidOnScreen(roi, dm)) {
             notice("选区已失效（屏幕旋转过？）", "请重新框选翻译区域")
             return null
@@ -441,6 +530,8 @@ class LiveTranslateService : Service() {
     private fun startRegionSelect() {
         if (regionSelect != null || picking) return
         picking = true
+        overlay?.edit(false)
+        resetDialogue()
         session.invalidate()
         notifyState()
         scope.launch {
@@ -450,11 +541,10 @@ class LiveTranslateService : Service() {
             // 先把叠层藏掉再抓冻结帧，否则冻下来的背景里会带着我们自己的译文
             val needHide = overlay?.hasContent() == true
             if (needHide) {
-                overlay?.setCaptureHidden(true, windowManager)
+                overlay?.setCaptureHidden(true, windowManager, fullScreen = true)
                 delay(CAPTURE_HIDE_MS)
             }
             val frozen = grabber?.let { withContext(Dispatchers.Default) { it.grabRoi(null) } }
-            if (needHide) overlay?.setCaptureHidden(false, windowManager)
             withContext(Dispatchers.Main) { showPicker(frozen) }
         }
     }
@@ -476,7 +566,7 @@ class LiveTranslateService : Service() {
                     endRegionSelect()
                     App.prefs.liveRoi = Roi.format(rect)
                     appliedRoi = rect
-                    overlay?.applyGeometry(displayRect(rect), windowManager)
+                    placeOverlay(rect)
                     // 换了选区等于换了内容，参照指纹必须清掉
                     refSig = null
                     changeStreak = 0
@@ -486,7 +576,8 @@ class LiveTranslateService : Service() {
                     val dm = screenMetrics()
                     overlay?.showMessage(
                         "区域已保存",
-                        "可继续用「✋ 移动译文框」拖动调整位置与大小"
+                        if (App.prefs.liveOverlayTouchable) "双指缩放，单指移动，轻点调整字号"
+                        else "已开启穿透，从通知栏选择「调整译文框」"
                     )
                     Log.i(TAG, "翻译区域已保存: $rect 视口=${vw}x$vh 屏=${dm.widthPixels}x${dm.heightPixels}")
                 },
@@ -499,6 +590,7 @@ class LiveTranslateService : Service() {
                 it.post { it.logGeometry() }   // 视图尺寸 vs 真实屏幕尺寸，坐标错位时一眼可查
             }
         }.onFailure {
+            overlay?.setCaptureHidden(false, windowManager)
             Log.e(TAG, "框选遮罩添加失败: $it")
             regionSelect = null
         }
@@ -507,6 +599,7 @@ class LiveTranslateService : Service() {
     }
 
     private fun endRegionSelect() {
+        overlay?.setCaptureHidden(false, windowManager)
         regionSelect?.detachFromWindow(windowManager)
         regionSelect = null
         picking = false
@@ -526,9 +619,13 @@ class LiveTranslateService : Service() {
         loopJob = scope.launch {
             while (isActive && running) {
                 try {
-                    delay(if (dialogue.waiting) 350L else App.prefs.liveIntervalMs.toLong())
+                    val base = App.prefs.liveIntervalMs.toLong()
+                    val interval = if (App.prefs.gameDialogue) pace.delayMs(base,
+                        if (dialogue.waiting) dialogue.confirmationDelay else null,
+                        overlay?.overlapsSource() == true) else base
+                    delay(interval)
                     if (!running) break
-                    if (paused || translating || picking || regionSelect != null) continue
+                    if (paused || translating || picking || regionSelect != null || overlay?.adjusting == true) continue
                     tick()
                 } catch (e: CancellationException) {
                     throw e          // 取消要正常传播，不能被当成"故障"吞掉
@@ -555,6 +652,8 @@ class LiveTranslateService : Service() {
         val currentConfiguration = App.prefs.translationConfiguration()
         if (session.updateConfiguration(currentConfiguration)) {
             invalidateTranslation()
+            appliedRoi = null
+            overlay?.applyStyle()
             overlay?.showMessage("配置已更新", "等待重新翻译")
             notifyState()
         }
@@ -572,22 +671,24 @@ class LiveTranslateService : Service() {
         // 选区有效时同步一次窗口位置（旋转后窗口会跟着回正）
         if (appliedRoi != roi) {
             appliedRoi = roi
-            overlay?.applyGeometry(displayRect(roi), windowManager)
+            placeOverlay(roi)
         }
 
         // ---- 关键：取帧前把叠层藏掉，否则会截到自己的译文（自捕获回环，见 LiveOverlayView）----
-        // 只有"原位覆盖"模式才需要隐藏叠层（贴边模式不遮挡选区 → 不闪；
-        // 覆盖模式每轮藏 hideWaitMs，代价就是闪烁，由用户自己选）
-        val needHide = App.prefs.liveOverlayMode == LiveOverlayMode.COVER &&
-            overlay?.hasContent() == true
+        // Dragging can move even an edge panel over the source. Check actual window bounds.
+        val needHide = overlay?.overlapsSource() == true && overlay?.hasContent() == true
         var crop: Bitmap? = null
         try {
             if (needHide) {
                 overlay?.setCaptureHidden(true, windowManager)
                 delay(hideWaitMs)
             }
-            withContext(Dispatchers.Default) { crop = g.grabRoi(roi) }
-            val frame = crop ?: return
+            val allowStatic = !needHide && (dialogue.waiting || backgroundGuard.pending)
+            withContext(Dispatchers.Default) { crop = g.grabRoi(roi, allowStatic) }
+            val frame = crop ?: run {
+                if (App.prefs.gameDialogue && !dialogue.waiting) pace.idle()
+                return
+            }
 
             // ---- 自捕获校验（v1.15.5 改为**同一轮内当场对比**）----
             //
@@ -613,7 +714,15 @@ class LiveTranslateService : Service() {
             }
 
             if (!isRequestCurrent(epoch)) return
-            val sig = signature.of(frame)
+            val game = App.prefs.gameDialogue
+            val threshold = App.prefs.liveDiffThreshold
+            val reference = referenceStrokes
+            val (sig, strokes, strokeChange) = withContext(Dispatchers.Default) {
+                val coarse = signature.of(frame)
+                val detail = if (game && threshold == 1) signature.gameStrokes(frame) else null
+                Triple(coarse, detail, detail?.compare(reference))
+            }
+            if (!isRequestCurrent(epoch)) return
 
             if (needHide && visibleSig != null &&
                 FrameSignature.diff(sig, visibleSig) < POLLUTED_MAX
@@ -643,9 +752,17 @@ class LiveTranslateService : Service() {
             val d = if (isFirst) -1 else FrameSignature.diff(sig, refSig)   // 仍在用于判定，只是不再显示
             // v1.15.28：调试用的 Δ/阈值/行数读数已移除（正式版不再显示内部指标）。
             // 那套读数是排查"译文不更新"时加的临时观测手段，问题定位完就该撤掉。
-            val changed = dialogue.waiting || isFirst || d >= App.prefs.liveDiffThreshold
+            val coarseChange = d >= threshold ||
+                (game && threshold == 1 && FrameSignature.localDialogueChange(sig, refSig))
+            val changed = when {
+                dialogue.waiting || isFirst -> true
+                game && gameQueue?.current?.isNotEmpty() == true -> backgroundGuard.shouldRead(
+                    coarseChange, strokeChange, SystemClock.elapsedRealtime(), App.prefs.liveIntervalMs.toLong())
+                else -> coarseChange || strokeChange == GameStrokes.Change.GLYPH
+            }
 
             if (!changed) {
+                if (game) pace.idle()
                 changeStreak = 0
                 return
             }
@@ -664,20 +781,31 @@ class LiveTranslateService : Service() {
                 // A cached image may not correspond to the OCR prefix kept from the previous screen.
                 lastOcrLines = emptyList()
                 lastTranslatedLines = emptyList()
-                overlay?.showResult(it, fromCache = true)
+                overlay?.showResult(it)
                 notifyState()
                 return
             }
 
             when (translate(frame, hash, epoch)) {
+                Attempt.QUEUED -> if (gameQueue != null && isRequestCurrent(epoch)) {
+                    refSig = sig
+                    referenceStrokes = strokes
+                }
                 Attempt.ACCEPTED -> {
                     if (isRequestCurrent(epoch)) {
                         refSig = sig
+                        referenceStrokes = strokes
                         retry.reset()
                     }
                 }
                 Attempt.FAILED -> if (isRequestCurrent(epoch)) scheduleRetry()
-                Attempt.STALE, Attempt.WAITING -> Unit
+                Attempt.WAITING -> {
+                    if (isRequestCurrent(epoch) && frame.width.toLong() * frame.height <= 1_200_000) {
+                        pendingCrop = frame
+                        crop = null
+                    }
+                }
+                Attempt.STALE -> Unit
             }
             notifyState()
         } finally {
@@ -686,10 +814,10 @@ class LiveTranslateService : Service() {
         }
     }
 
-    private enum class Attempt { ACCEPTED, FAILED, STALE, WAITING }
+    private enum class Attempt { QUEUED, ACCEPTED, FAILED, STALE, WAITING }
 
     private fun invalidateTranslation() {
-        dialogue.reset()
+        resetDialogue()
         session.invalidate()
         refSig = null
         changeStreak = 0
@@ -704,6 +832,7 @@ class LiveTranslateService : Service() {
         session.isCurrent(epoch, App.prefs.translationConfiguration())
 
     private fun scheduleRetry() {
+        resetDialogue()
         refSig = null
         changeStreak = 0
         val wait = retry.failed(SystemClock.elapsedRealtime())
@@ -744,17 +873,47 @@ class LiveTranslateService : Service() {
      * 错位（把 A 行译文贴到 B 行）比重复翻译糟糕得多，宁可多花一次请求。
      */
     private suspend fun translateByOnDeviceOcr(crop: Bitmap, hash: Int, epoch: Long): Attempt {
-        overlay?.showTranslating()
-        val lines = OcrEngine.recognizeFor(crop, App.prefs.sourceLang, throwOnFailure = true)
-        if (!isRequestCurrent(epoch)) return Attempt.STALE
-        val raw = lines.map { it.text.trim() }.filter { it.isNotEmpty() }
         val game = App.prefs.gameDialogue
-        val newLines = if (game) {
-            dialogue.observe(raw, SystemClock.elapsedRealtime()) ?: run {
-                overlay?.setStatus("游戏对话 · 等待文字稳定")
-                return Attempt.WAITING
+        val queue = if (game) gameTranslations(epoch) else null
+        queue?.hold()
+        val previous = pendingCrop
+        pendingCrop = null
+        val identical = try {
+            game && dialogue.waiting && previous != null && withContext(Dispatchers.Default) {
+                previous.sameAs(crop)
             }
-        } else raw
+        } finally {
+            previous?.recycle()
+        }
+        if (!isRequestCurrent(epoch)) return Attempt.STALE
+        val confirmed = if (identical) dialogue.confirmUnchanged() else null
+        var look: GameAppearance? = null
+        val match: ((GameAppearance) -> Unit)? = if (game && App.prefs.activeDisplay == "native")
+            { value -> look = value } else null
+        val raw = confirmed ?: if (game) OcrEngine.recognizeDialogue(crop, App.prefs.sourceLang, match)
+            else OcrEngine.recognizeFor(crop, App.prefs.sourceLang, throwOnFailure = true)
+                .map { it.text.trim() }.filter { it.isNotEmpty() }
+        if (!isRequestCurrent(epoch)) return Attempt.STALE
+        if (queue != null) {
+            if (confirmed == null) candidateLook = look
+            val lines = confirmed ?: dialogue.observe(raw, SystemClock.elapsedRealtime(), queue.current)
+                ?: return Attempt.WAITING
+            if (lines != queue.current) {
+                pace.changed()
+                if (lines.isNotEmpty()) candidateLook?.let { overlay?.matchSource(it) }
+            } else {
+                pace.idle()
+            }
+            if (lines.isEmpty() || lines != queue.current) {
+                if (App.prefs.activeDisplay != "panel") overlay?.waitForDialogue()
+                else if (lines.isEmpty()) overlay?.showMessage("游戏对话 · 等待对白")
+                else overlay?.showMessage("游戏对话 · 翻译中")
+            }
+            candidateLook = null
+            queue.submit(lines)
+            return if (lines.isEmpty()) Attempt.ACCEPTED else Attempt.QUEUED
+        }
+        val newLines = raw
 
         if (newLines.isEmpty()) {
             // 空闲不报警（见 v1.15.18）：只记日志，不动界面，保留上一段译文
@@ -769,16 +928,14 @@ class LiveTranslateService : Service() {
         ocrEmptyStreak = 0
 
         // ---- 与上一帧的逐行文本比较，决定要重译哪一段 ----
-        val keep = if (game) {
-            if (lastOcrLines == newLines) newLines.size else 0
-        } else commonPrefix(lastOcrLines, newLines)
+        val keep = commonPrefix(lastOcrLines, newLines)
         var from = if (keep > 0 && keep <= lastTranslatedLines.size) keep else 0
         // 文字和上一帧完全一样（画面变了但字没变，例如闪烁光标）→ 不发请求
         if (keep == newLines.size && keep == lastOcrLines.size) {
             Log.i(TAG, "文字未变，跳过请求")
             val text = lastTranslatedLines.joinToString("\n")
             memo[hash] = text
-            overlay?.showResult(text, fromCache = true)
+            overlay?.showResult(text)
             return Attempt.ACCEPTED
         }
         if (from >= newLines.size) from = 0
@@ -800,13 +957,7 @@ class LiveTranslateService : Service() {
         }
 
         val got = out.trim().split('\n').map { it.trim() }.filter { it.isNotEmpty() }
-        if (game && got.size != pending.size) {
-            // 对话始终整段送出，合并行也是完整译文，不再重复请求。
-            lastOcrLines = newLines
-            lastTranslatedLines = listOf(out.trim())
-            overlay?.showResult(out.trim())
-            if (App.prefs.ttsAutoSpeak) runCatching { Speaker.speakContent(this, src, out.trim()) }
-        } else if (got.size == pending.size) {
+        if (got.size == pending.size) {
             // 行数一一对应 → 拼接：保留未变行的旧译文，只替换新行
             val composed = lastTranslatedLines.take(from) + got
             lastOcrLines = newLines
@@ -900,7 +1051,6 @@ class LiveTranslateService : Service() {
                 overlay?.showMessage("❌ 图片编码失败", "")
                 return Attempt.FAILED
             }
-            overlay?.showTranslating()
 
             // 把"实际送出去的这一块"落盘。这是**唯一能区分两种故障**的证据：
             //   · 图里确实是对话框正文、译文却对不上 → 模型编造（提示词问题）
@@ -960,6 +1110,7 @@ class LiveTranslateService : Service() {
      */
     private fun runOcrSelfTest() {
         paused = true
+        resetDialogue()
         session.invalidate()
         notifyState()
         val epoch = session.generation
@@ -974,8 +1125,7 @@ class LiveTranslateService : Service() {
             val g = grabber ?: return@launch
             overlay?.showMessage("🔍 OCR 自检中…", "本机识别，不走网络")
 
-            val needHide = App.prefs.liveOverlayMode == LiveOverlayMode.COVER &&
-                overlay?.hasContent() == true
+            val needHide = overlay?.overlapsSource() == true && overlay?.hasContent() == true
             if (needHide) {
                 overlay?.setCaptureHidden(true, windowManager)
                 delay(hideWaitMs)
@@ -991,7 +1141,8 @@ class LiveTranslateService : Service() {
                 return@launch
             }
             val lines = try {
-                OcrEngine.recognizeFor(bmp, App.prefs.sourceLang)
+                if (App.prefs.gameDialogue) OcrEngine.recognizeDialogue(bmp, App.prefs.sourceLang)
+                else OcrEngine.recognizeFor(bmp, App.prefs.sourceLang).map { it.text }
             } catch (e: Exception) {
                 Log.e(TAG, "OCR 自检异常", e)
                 emptyList()
@@ -1004,61 +1155,19 @@ class LiveTranslateService : Service() {
             // 自检结果要留得住：暂停主循环，否则下一轮翻译立刻覆盖
             paused = true
             notifyState()
-            val body = OcrEngine.toPlainText(lines).ifBlank { "（一个字都没认出来）" }
+            val body = lines.joinToString("\n").trim().ifBlank { "（一个字都没认出来）" }
             overlay?.showMessage("🔍 本机认出 ${lines.size} 行（已暂停）：", body)
             Log.i(TAG, "OCR 自检：${lines.size} 行 / ${body.length} 字符")
         }
     }
 
-    // ============================ 拖动摆放（v1.15.9） ============================
-
-    /**
-     * 进入临时拖动模式：叠层变成可拖，拖到合适位置松手即保存。
-     *
-     * 保存方式是**反算微调**：拿松手时窗口的绝对坐标，减去"自动摆放"的基准坐标，
-     * 差值就是用户想要的偏移。这样做的好处是——将来自动策略再改进（比如为不同
-     * 模拟器调整默认摆放），用户之前拖出来的**相对**位置仍然有效。
-     */
-    private fun enterDragMode() {
-        val roi = Roi.parse(App.prefs.liveRoi)
-        if (roi == null) {
-            notice("尚未框选翻译区域", "请先框选，再拖动")
-            return
-        }
-        val v = overlay ?: return
-        v.showMessage("✋ 拖动我", "拖到不挡画面的位置，松手保存（${DRAG_TIMEOUT_MS / 1000} 秒后自动结束）")
-        v.setDraggable(true, windowManager) { x, y, w, h ->
-            saveLayoutFromDrag(roi, x, y, w, h)
-            v.setDraggable(false, windowManager)
-            v.showMessage("已保存", "位置与大小都记下了（可再次拖动调整）")
-        }
-        dragJob?.cancel()
-        dragJob = scope.launch {
-            delay(DRAG_TIMEOUT_MS)
-            withContext(Dispatchers.Main) {
-                v.setDraggable(false, windowManager)
-                v.showMessage("已结束拖动", "可在控制页用 X / Y 微调继续调整")
-            }
-        }
-    }
-
-    /**
-     * 把"拖到的位置与大小"换算成可保存的偏好（v1.15.28）。
-     *
-     * 位置存成相对"自动摆放"基准的偏移（dp），大小存成**屏宽/屏高百分比** ——
-     * 这样换设备、换模拟器布局后仍然成立，而不是记死像素。
-     * 与 [displayRect] 的换算必须**互为逆运算**，否则松手后下一轮会跳一下。
-     */
     private fun saveLayoutFromDrag(roi: Rect, x: Int, y: Int, w: Int, h: Int) {
         val auto = autoPlacement(roi)
-        val dm = resources.displayMetrics
-        val d = dm.density
-        App.prefs.liveNudgeX = ((x - auto.left) / d).toInt()
-        App.prefs.liveNudgeY = ((y - auto.top) / d).toInt()
-        App.prefs.livePanelWPercent = (w * 100 / dm.widthPixels).coerceIn(0, 100)
-        App.prefs.livePanelHPercent = (h * 100 / dm.heightPixels).coerceIn(0, 40)
-        Log.i(TAG, "拖动保存：偏移 ${App.prefs.liveNudgeX},${App.prefs.liveNudgeY}dp " +
-            "尺寸 ${App.prefs.livePanelWPercent}%×${App.prefs.livePanelHPercent}%")
+        val dm = screenMetrics()
+        App.prefs.liveNudgeX = ((x - auto.left) / dm.density).roundToInt()
+        App.prefs.liveNudgeY = ((y - auto.top) / dm.density).roundToInt()
+        App.prefs.livePanelWPercent = (w * 100f / dm.widthPixels).roundToInt().coerceIn(1, 100)
+        App.prefs.livePanelHPercent = (h * 100f / dm.heightPixels).roundToInt().coerceIn(1, 100)
     }
 
     // ============================ 前台服务 ============================
@@ -1127,13 +1236,13 @@ class LiveTranslateService : Service() {
         }
         return NotificationCompat.Builder(this, channelId)
             .setContentTitle("🖼 实时屏幕翻译 · $state")
-            .setContentText("已翻译 $requestCount 次 · 下拉展开可「移动译文框 / 重新框选 / 暂停」")
+            .setContentText("已翻译 $requestCount 次 · 下拉展开可「调整译文框 / 重新框选 / 暂停」")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
             .setContentIntent(contentIntent)
             // 顺序有讲究：折叠状态下只显示前几个动作。
             // "移动译文框"是摆放阶段最常用的，放前面；"停止"放最后。
-            .addAction(0, "✋ 移动译文框", dragIntent)
+            .addAction(0, "调整译文框", dragIntent)
             .addAction(0, if (paused) "▶ 继续" else "⏸ 暂停", pauseIntent)
             .addAction(0, "🔲 框选区域", pickIntent)
             .addAction(0, "⏹ 停止", stopIntent)
@@ -1160,6 +1269,7 @@ class LiveTranslateService : Service() {
 
     override fun onDestroy() {
         running = false
+        resetDialogue()
         session.invalidate()
         mutableState.value = UiState(Phase.STOPPING, requestCount)
         loopJob?.cancel()
@@ -1173,7 +1283,7 @@ class LiveTranslateService : Service() {
         // 通知栏图标与耗电（系统会认为"还有人在录屏"）
         runCatching { projection?.stop() }
         projection = null
-        overlay?.detachFromWindow(windowManager)
+        overlay?.detachFromWindow()
         overlay = null
         scope.cancel()
         instance = null
@@ -1278,7 +1388,6 @@ class LiveTranslateService : Service() {
         private const val OCR_EMPTY_LOG_EVERY = 30
 
         /** 拖动模式的自动结束时长：拖完就恢复"不吃触摸"，不会长期挡住游戏操作 */
-        private const val DRAG_TIMEOUT_MS = 20000L
 
         /** 最近一次实际送出去的那块图（控制页回看用） */
         const val LAST_CROP_NAME = "live-last-crop.jpg"

@@ -21,7 +21,8 @@ class ClaudeTranslator(
     private val client: OkHttpClient = HttpClients.llm,
     /** v1.29.0 自定义术语表：用到的那几条写进提示词 */
     private val glossary: List<Glossary.Entry> = emptyList(),
-    private val tone: String = ""
+    private val tone: String = "",
+    private val history: List<Pair<String, String>> = emptyList()
 ) : Translator, DictionaryLookup {
 
     /**
@@ -139,8 +140,10 @@ class ClaudeTranslator(
                 val body = JSONObject().apply {
                     EngineModels.claudeOptions(this, model, 4096)
                     put("system", "你是实时屏幕翻译引擎。把用户给你的文字翻译成【$targetName】（$srcHint）。只输出译文本身，保留换行结构，不要任何解释。" +
-                        tone + Glossary.promptSection(text, glossary))
+                        tone + (if (history.isEmpty()) "" else "\n前文只供理解指代和统一译名，术语表优先。仅翻译最后一条用户消息。") +
+                            Glossary.promptSection(text, glossary))
                     put("messages", JSONArray().apply {
+                        addGameHistory(history)
                         put(JSONObject().apply {
                             put("role", "user")
                             put("content", text)

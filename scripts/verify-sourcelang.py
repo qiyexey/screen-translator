@@ -4,7 +4,7 @@
 v1.20.0 源语言贯通性静态校验。
 
 本机没有 JDK / Android SDK，改完编译不了。而"源语言"这条链路横跨
-接口签名 → 20 个实现 → 缓存键 → 16 个调用点 → 2 个下拉框，
+接口签名 → 20 个实现 → 缓存键 → 17 个调用点 → 2 个下拉框，
 任何一处漏改都不是编译错误（因为参数有默认值），而是**运行时静默失效**：
 用户选了日语，某个引擎仍按自动识别走，译文错了却毫无提示。
 
@@ -236,9 +236,10 @@ check(
     not missing_calls,
     "漏传：" + "; ".join(missing_calls),
 )
-print("       共发现 %d 个生产调用点（应为 16）" % call_count)
+print("       共发现 %d 个生产调用点（应为 17）" % call_count)
+# LiveTranslateService 的游戏对白队列独立传递源语言。
 # EngineSettingsActivity 有两个调用点：测试翻译和 Hy-MT 引擎自检。
-check("调用点数量符合预期（16）", call_count == 16, "实际 %d 个" % call_count)
+check("调用点数量符合预期（17）", call_count == 17, "实际 %d 个" % call_count)
 
 # -------------------------------------------------------- 6. Prefs 与 UI
 prefs = read("java/com/hunter/screentranslator/util/Prefs.kt")

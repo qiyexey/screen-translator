@@ -54,8 +54,8 @@ android {
         if (providers.gradleProperty("ocrBench").isPresent) {
             testInstrumentationRunner = "com.hunter.screentranslator.OcrBench"
         }
-        versionCode = 105
-        versionName = "2.4.0"
+        versionCode = 106
+        versionName = "2.5.0"
 
         ndk {
             // v1.11.0：ML Kit 的 OCR 原生库每个 ABI 各带一份，四份合计约 41MB

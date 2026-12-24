@@ -99,6 +99,9 @@ class FrameSignature {
         return out.copyOf()
     }
 
+    /** Reuse the pixels read by of(), before processing another bitmap. */
+    internal fun gameStrokes(src: Bitmap) = GameStrokes.sample(pxBuf, src.width, src.height)
+
     companion object {
         /** 指纹边长。16 太小（见类注释），32 是"够准"与"够省"的折中 */
         const val N = 32
@@ -129,6 +132,26 @@ class FrameSignature {
                 if (ad >= CELL_DELTA) changed++
             }
             return changed * 100 / a.size
+        }
+
+        /** A short word can change fewer than 1% of the cells. Require clustered changes
+         * across two rows; isolated speckles and flat horizontal edges do not qualify. */
+        internal fun localDialogueChange(a: IntArray, b: IntArray?): Boolean {
+            if (b == null || a.size != N * N || b.size != a.size) return false
+            fun strong(i: Int) = kotlin.math.abs(a[i] - b[i]) >= 20
+            for (y in 0 until N - 1) {
+                for (x in 0 until N - 1) {
+                    val i = y * N + x
+                    if (!strong(i) && !strong(i + 1)) continue
+                    var count = 0
+                    if (strong(i)) count++
+                    if (strong(i + 1)) count++
+                    if (strong(i + N)) count++
+                    if (strong(i + N + 1)) count++
+                    if (count >= 3) return true
+                }
+            }
+            return false
         }
 
         /** 指纹的哈希，用于"这段画面是不是翻译过"的 LRU 判定 */

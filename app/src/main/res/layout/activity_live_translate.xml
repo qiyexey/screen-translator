@@ -206,6 +206,23 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp" />
 
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchGameMemory"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/game_memory"
+                    android:textSize="14sp"
+                    android:textColor="?attr/colorOnSurface"
+                    android:visibility="gone" />
+                <TextView
+                    android:id="@+id/gameMemoryHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/adjust"
                 style="@style/Widget.ScreenTranslator.Button.Outlined"
@@ -313,12 +330,78 @@
                 android:textSize="12sp"
                 android:lineSpacingExtra="2dp" />
 
-            <!-- v1.15.19：译文面板外观 -->
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="16dp"
                 android:text="@string/live_translate_t14"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/captionModes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                app:chipSpacingHorizontal="4dp"
+                app:singleSelection="true"
+                app:selectionRequired="true" />
+
+            <com.hunter.screentranslator.overlay.LiveCaptionView
+                android:id="@+id/captionPreview"
+                android:layout_width="match_parent"
+                android:layout_height="104dp"
+                android:layout_marginTop="10dp" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/captionColors"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                app:chipSpacingHorizontal="6dp"
+                app:singleSelection="true"
+                app:selectionRequired="true" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="48dp"
+                    android:text="@string/live_translate_t04"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/seekTextScale"
+                    style="@style/Widget.ScreenTranslator.Slider"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:valueFrom="0"
+                    android:valueTo="120" />
+
+                <TextView
+                    android:id="@+id/tvTextScaleValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:gravity="end"
+
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/captionHint"
+                android:text="@string/caption_hint"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
 
@@ -332,7 +415,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:minWidth="48dp"
-                    android:text="@string/common_t09"
+                    android:text="@string/caption_opacity"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
 
@@ -411,7 +494,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:valueFrom="0"
-                    android:valueTo="40" />
+                    android:valueTo="100" />
 
                 <TextView
                     android:id="@+id/tvPanelHValue"
@@ -424,39 +507,6 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="48dp"
-                    android:text="@string/live_translate_t04"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="12sp" />
-
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/seekTextScale"
-                    style="@style/Widget.ScreenTranslator.Slider"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:valueFrom="0"
-                    android:valueTo="120" />
-
-                <TextView
-                    android:id="@+id/tvTextScaleValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="56dp"
-                    android:gravity="end"
-
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="12sp" />
-            </LinearLayout>
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 android:id="@+id/switchCoverMode"
@@ -472,6 +522,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:id="@+id/coverHint"
                 android:text="@string/live_translate_t19"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp"
@@ -555,39 +606,11 @@
             </LinearLayout>
 
             </LinearLayout>
-            <LinearLayout android:id="@+id/cropPreview" android:visibility="gone" android:orientation="vertical"
-                android:layout_width="match_parent" android:layout_height="wrap_content">
-            <!-- v1.15.6：最近一次实际送出的图（判断故障归属的关键证据） -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="@string/live_translate_t08"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <ImageView
-                android:id="@+id/ivLastCrop"
+            <ViewStub
+                android:id="@+id/cropPreview"
+                android:layout="@layout/live_crop_preview"
                 android:layout_width="match_parent"
-                android:layout_height="150dp"
-                android:layout_marginTop="8dp"
-                android:adjustViewBounds="true"
-                android:background="@drawable/bg_translation_panel"
-                android:contentDescription="@string/live_translate_iv_last_crop_content_description"
-                android:padding="8dp"
-                android:scaleType="fitCenter" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/live_translate_t16"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
-                android:lineSpacingExtra="2dp" />
-
-            </LinearLayout>
+                android:layout_height="wrap_content" />
             <TextView
                 android:id="@+id/tvLog"
                 android:layout_width="match_parent"

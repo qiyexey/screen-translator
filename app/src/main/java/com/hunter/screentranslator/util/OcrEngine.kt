@@ -105,6 +105,99 @@ object OcrEngine {
         return process(client, bitmap, throwOnFailure)
     }
 
+    /** Game mode only uses text, so scaled coordinates never leave this method. */
+    internal suspend fun recognizeDialogue(
+        frame: Bitmap, source: String, appearance: ((GameAppearance) -> Unit)? = null
+    ): List<String> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val w = frame.width
+            val h = frame.height
+            suspend fun pass(image: Bitmap, retry: Boolean, pixelScale: Int = 1): List<String> {
+                val scale = if (pixelScale > 1) pixelScale.toFloat() else GameTextImage.scale(w, h, retry)
+                val input = if (scale <= 1f) image else Bitmap.createScaledBitmap(
+                    image, (w * scale).toInt(), (h * scale).toInt(), pixelScale == 1)
+                try {
+                    // ML Kit may still be using the bitmap after coroutine cancellation.
+                    val rows = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                        recognizeFor(input, source, throwOnFailure = true)
+                    }
+                    val lines = rows.map { row ->
+                        with(row.box) {
+                            GameDialogue.Row(row.text.trim(), (left / scale).toInt(), (top / scale).toInt(),
+                                (right / scale).toInt(), (bottom / scale).toInt())
+                        }
+                    }.toMutableList()
+                    if (!retry) {
+                        val index = lines.indices.maxByOrNull { GameOcrQuality.penalty(lines[it].text) }
+                        if (index != null && GameOcrQuality.penalty(lines[index].text) > 0) {
+                            val line = lines[index]
+                            lines[index] = line.copy(text = refineGameLine(frame, line, source))
+                        }
+                    }
+                    if (appearance != null) {
+                        lines.filter { it.text.any(Char::isLetter) }.maxByOrNull { it.width }?.let { row ->
+                            val band = Rect(row.left, row.top, row.right, row.bottom)
+                            band.inset(-8, -4)
+                            if (band.intersect(0, 0, w, h) && band.width().toLong() * band.height() in 1..320_000L) {
+                                val colors = IntArray(band.width() * band.height())
+                                frame.getPixels(colors, 0, band.width(), band.left, band.top, band.width(), band.height())
+                                appearance(GameAppearance.sample(colors, row, w, h))
+                            }
+                        }
+                    }
+                    return GameDialogue.ordered(lines)
+                } finally {
+                    if (input !== image) input.recycle()
+                }
+            }
+            val initial = pass(frame, false)
+            if (w.toLong() * h > 1_200_000 || GameDialogue.clean(initial).isNotEmpty())
+                return@withContext initial
+            val pixels = IntArray(w * h)
+            frame.getPixels(pixels, 0, w, 0, 0, w, h)
+            // A visible HP counter alone shouldn't block recovery of the actual dialogue.
+            val pixelScale = GameTextImage.pixelScale(pixels, w, h)
+            if (!GameTextImage.isolateOutlined(pixels, w)) {
+                if (pixelScale == 1 && initial.any { line -> line.any(Char::isLetterOrDigit) }) return@withContext initial
+                if (!GameTextImage.enhance(pixels) && pixelScale == 1) return@withContext initial
+            }
+            val enhanced = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+            try {
+                pass(enhanced, true, pixelScale)
+            } finally {
+                enhanced.recycle()
+            }
+        }
+
+    /** At most one extra line per frame. A failed or ambiguous repair leaves the first read intact. */
+    private suspend fun refineGameLine(frame: Bitmap, row: GameDialogue.Row, source: String): String {
+        val box = Rect(row.left, row.top, row.right, row.bottom)
+        box.inset(-5, -3)
+        if (!box.intersect(0, 0, frame.width, frame.height)) return row.text
+        val w = box.width()
+        val h = box.height()
+        if (w !in 10..1400 || h !in 6..140) return row.text
+        val pixels = IntArray(w * h)
+        frame.getPixels(pixels, 0, w, box.left, box.top, w, h)
+        val pixelScale = GameTextImage.pixelScale(pixels, w, h)
+        if (!GameTextImage.isolateOutlined(pixels, w)) GameTextImage.enhance(pixels)
+        val scale = if (pixelScale > 1) pixelScale.toFloat() else minOf(2.5f, 2000f / w)
+        val band = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        try {
+            val enlarged = Bitmap.createScaledBitmap(band, (w * scale).toInt(), (h * scale).toInt(), pixelScale == 1)
+            try {
+                val other = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    recognizeFor(enlarged, source).singleOrNull()?.text
+                } ?: return row.text
+                return GameOcrQuality.choose(row.text, other)
+            } finally {
+                if (enlarged !== band) enlarged.recycle()
+            }
+        } finally {
+            band.recycle()
+        }
+    }
+
     /** Overlapping portrait tiles retain small print. Only the middle seam needs deduplication. */
     suspend fun recognizeReading(frame: Bitmap, source: String): List<Line> {
         val h = frame.height

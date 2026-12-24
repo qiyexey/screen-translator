@@ -98,6 +98,7 @@ class BingWebTranslator(
         return try {
             parse(post(path, text, to, from, s))
         } catch (e: Exception) {
+            if (GameRequest.cancelledOnThisThread()) throw e
             session = null
             val fresh = bootstrap()
             session = fresh
@@ -266,6 +267,7 @@ class BingWebTranslator(
         private const val LOOKUP_PATH = "/tlookupv3"
 
         private fun newClient(): OkHttpClient = OkHttpClient.Builder()
+            .addInterceptor(GameRequest.interceptor)
             .cookieJar(object : CookieJar {
                 private val jar = HashMap<String, List<Cookie>>()
                 override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {

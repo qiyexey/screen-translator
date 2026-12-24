@@ -103,7 +103,7 @@
     <string name="voice_translate_tv_status">● 待机</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_btn_drag">调整译文框位置</string>
+    <string name="live_translate_btn_drag">调整译文框与字号</string>
 
     <!-- activity_engine_settings.xml -->
     <string name="engine_settings_t05">上下文长度</string>
@@ -449,8 +449,23 @@
 
     <!-- activity_live_translate.xml -->
     <string name="live_translate_t13">译文位置微调（叠层和框选位置对不上时用）</string>
-    <string name="live_translate_switch_touchable">译文叠层可触摸（默认关）</string>
-    <string name="live_translate_t14">译文面板外观</string>
+    <string name="live_translate_switch_touchable">译文框手势</string>
+    <string name="live_translate_t14">译文框外观</string>
+    <string name="caption_mode_panel">独立面板</string>
+    <string name="caption_mode_native">原生融合</string>
+    <string name="caption_mode_cinema">电影字幕</string>
+    <string name="caption_native_help">在选区内覆盖原文，按对白取色并参考原文字高和对齐方式。预览为示例。取帧时会短暂隐藏，可能闪烁。</string>
+    <string name="caption_cinema_help">白字黑描边，默认在选区外居中显示。可直接拖动或双指缩放，背景滑杆控制淡黑渐变。</string>
+    <string name="caption_mist">雾蓝</string>
+    <string name="caption_mint">薄荷</string>
+    <string name="caption_lilac">淡藤</string>
+    <string name="caption_tide">潮汐</string>
+    <string name="caption_iris">暮紫</string>
+    <string name="caption_paper">杏纸</string>
+    <string name="caption_night">夜幕</string>
+    <string name="caption_opacity">不透明度</string>
+    <string name="caption_sample">穿过这片森林，就能看见海了。</string>
+    <string name="caption_hint">双指捏合缩放，单指拖动移位，轻点译文调字号或开启穿透。点「自动」恢复自适应（默认 13–23sp）。拖动上方滑杆可调整自适应比例。原位覆盖时不透明度至少为 92%。</string>
 
     <!-- activity_tts_settings.xml -->
     <string name="tts_settings_btn_tts_test">试听（朗读当前目标语言示例）</string>
@@ -508,7 +523,7 @@
 
     <!-- activity_live_translate.xml -->
     <string name="live_translate_t17">高度</string>
-    <string name="live_translate_t18">默认关：叠层不吃触摸，免得把游戏的操作区变哑。打开后叠层会拦住那一块的点击。</string>
+    <string name="live_translate_t18">开启后，译文框内的手势不会传给游戏。关闭后可从通知栏点「调整译文框」临时操作。</string>
     <string name="live_translate_t19">默认关：译文贴在选区外侧，不遮挡原文，所以完全不闪。打开后译文会盖在原文上（观感更接近原生汉化），但为了拍到下面的游戏画面，叠层必须周期性隐藏，因此会闪。二选一，按需取舍。</string>
 
     <!-- activity_voice_translate.xml -->
@@ -631,8 +646,11 @@
     <string name="settings_permission_summary_ready">关键权限已就绪</string>
     <string name="settings_permission_summary_missing">有权限未开启 · 点此修复</string>
 
+    <string name="game_memory">对白记忆与角色译名</string>
+    <string name="game_memory_hint">本次框选内统一角色标签。支持上下文的主 AI 引擎会额外收到最多两段近期短对白及译文，可能增加用量。切换游戏前请暂停以清空记忆。</string>
+    <string name="game_memory_disabled">请先在「翻译中心」开启「上下文翻译」。</string>
     <string name="game_dialogue">游戏对话模式</string>
-    <string name="game_dialogue_hint">框选台词区域后，在本机识别文字，等台词稳定再翻译。忽略纯数字和常见血量、等级行。</string>
+    <string name="game_dialogue_hint">紧贴对白框选，尽量避开动态背景。默认 400ms 档会根据对白节奏自动调速，覆盖原文时保持常规频率。下方「译文框外观」可选择显示方式。</string>
     <string name="ball_menu_toggle">长按悬浮球打开快捷菜单（关闭时直接输入翻译）</string>
     <string name="ball_menu_title">快捷翻译</string>
     <string name="ball_menu_region">框选翻译</string>

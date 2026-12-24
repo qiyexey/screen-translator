@@ -113,11 +113,12 @@ class Prefs(context: Context) {
             KEY_ENGINE, KEY_BASE_URL, KEY_MODEL, KEY_OPENAI_BASE_URL, KEY_OPENAI_MODEL,
             KEY_CLAUDE_MODEL, "qwen_vision", KEY_QWEN_MODEL, KEY_GLM_MODEL, KEY_DOUBAO_MODEL,
             KEY_MS_REGION, KEY_SOURCE_LANG, KEY_TARGET_LANG, KEY_HYMT_QUANT,
-            KEY_HYMT_CONTEXT, KEY_HYMT_THREADS, KEY_LIVE_ROI, KEY_GAME_DIALOGUE, KEY_FALLBACK_ENGINE
+            KEY_HYMT_CONTEXT, KEY_HYMT_THREADS, KEY_LIVE_ROI, KEY_GAME_DIALOGUE, KEY_GAME_MEMORY, "game_display", KEY_CACHE_ENABLED, KEY_FALLBACK_ENGINE, KEY_GLOSSARY
         )
         val normal = sp.all
         val secret = spSecret.all
-        return keys.associateWith { secret[it] ?: normal[it] } + mapOf("routing" to Experience.routing, "script" to Experience.script) +
+        return keys.associateWith { secret[it] ?: normal[it] } + mapOf("routing" to Experience.routing, "script" to Experience.script,
+            "contextual" to Experience.contextual) +
             if (engine == "hymt-local") {
                 val file = HyMtModelStore.fileFor(HyMtQuant.fromId(hymtQuant))
                 mapOf("local_model_size" to file.length(), "local_model_modified" to file.lastModified())
@@ -406,6 +407,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_SELECTION_TRANSLATE, false)
         set(value) = sp.edit().putBoolean(KEY_SELECTION_TRANSLATE, value).apply()
 
+    var gameMemory: Boolean
+        get() = sp.getBoolean(KEY_GAME_MEMORY, false)
+        set(value) = sp.edit().putBoolean(KEY_GAME_MEMORY, value).apply()
+
     var gameDialogue: Boolean
         get() = sp.getBoolean(KEY_GAME_DIALOGUE, false)
         set(value) = sp.edit().putBoolean(KEY_GAME_DIALOGUE, value).apply()
@@ -627,14 +632,16 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putString(KEY_LIVE_ROI, value).apply()
 
     /**
-     * 取帧间隔（毫秒）。越小越跟手，但耗电、耗额度都线性上升。
-     *
-     * 默认 1000ms 是刻意偏保守的：GBA 这类剧本文本框出现后会停留数秒，
-     * 1 秒一轮完全够用；调快到 400ms 只在"菜单翻页很快"时才有意义。
+     * 游戏对白与普通实时翻译分开保存取帧间隔，避免提高按次计费的读图频率。
      */
     var liveIntervalMs: Int
-        get() = sp.getInt(KEY_LIVE_INTERVAL_MS, 1000).coerceIn(400, 5000)
-        set(value) = sp.edit().putInt(KEY_LIVE_INTERVAL_MS, value.coerceIn(400, 5000)).apply()
+        get() = if (gameDialogue) {
+            sp.getInt("game_interval_ms", 400).coerceIn(400, 5000)
+        } else sp.getInt(KEY_LIVE_INTERVAL_MS, 1000).coerceIn(400, 5000)
+        set(value) {
+            val key = if (gameDialogue) "game_interval_ms" else KEY_LIVE_INTERVAL_MS
+            sp.edit().putInt(key, value.coerceIn(400, 5000)).apply()
+        }
 
     /**
      * 画面变化阈值（0~100，越大越迟钝）。低于阈值视为"画面没变"，不发请求。
@@ -660,14 +667,14 @@ class Prefs(context: Context) {
      * （它会让窗口原点跑到屏幕外，是偏移的经典成因），这里是兜底。
      */
     var liveNudgeX: Int
-        get() = sp.getInt(KEY_LIVE_NUDGE_X, 0).coerceIn(-NUDGE_LIMIT_DP, NUDGE_LIMIT_DP)
+        get() = sp.getInt(geometryKey(KEY_LIVE_NUDGE_X), 0).coerceIn(-NUDGE_LIMIT_DP, NUDGE_LIMIT_DP)
         set(value) = sp.edit()
-            .putInt(KEY_LIVE_NUDGE_X, value.coerceIn(-NUDGE_LIMIT_DP, NUDGE_LIMIT_DP)).apply()
+            .putInt(geometryKey(KEY_LIVE_NUDGE_X), value.coerceIn(-NUDGE_LIMIT_DP, NUDGE_LIMIT_DP)).apply()
 
     var liveNudgeY: Int
-        get() = sp.getInt(KEY_LIVE_NUDGE_Y, 0).coerceIn(-NUDGE_LIMIT_DP, NUDGE_LIMIT_DP)
+        get() = sp.getInt(geometryKey(KEY_LIVE_NUDGE_Y), 0).coerceIn(-NUDGE_LIMIT_DP, NUDGE_LIMIT_DP)
         set(value) = sp.edit()
-            .putInt(KEY_LIVE_NUDGE_Y, value.coerceIn(-NUDGE_LIMIT_DP, NUDGE_LIMIT_DP)).apply()
+            .putInt(geometryKey(KEY_LIVE_NUDGE_Y), value.coerceIn(-NUDGE_LIMIT_DP, NUDGE_LIMIT_DP)).apply()
 
     /**
      * 译文放哪：`edge`（默认，贴在选区外侧，**不盖住选区**）/ `cover`（原位覆盖）。
@@ -704,13 +711,32 @@ class Prefs(context: Context) {
      * 0 是特殊值 = 跟随选区宽度 —— 默认保持原行为，不动滑杆就完全不变。
      */
     var livePanelWPercent: Int
-        get() = sp.getInt(KEY_LIVE_PANEL_W, 0).coerceIn(0, 100)
-        set(value) = sp.edit().putInt(KEY_LIVE_PANEL_W, value.coerceIn(0, 100)).apply()
+        get() = sp.getInt(geometryKey(KEY_LIVE_PANEL_W), 0).coerceIn(0, 100)
+        set(value) = sp.edit().putInt(geometryKey(KEY_LIVE_PANEL_W), value.coerceIn(0, 100)).apply()
 
     /** 译文面板高度（屏高百分比，0 = 跟随选区） */
     var livePanelHPercent: Int
-        get() = sp.getInt(KEY_LIVE_PANEL_H, 0).coerceIn(0, 40)
-        set(value) = sp.edit().putInt(KEY_LIVE_PANEL_H, value.coerceIn(0, 40)).apply()
+        get() = sp.getInt(geometryKey(KEY_LIVE_PANEL_H), 0).coerceIn(0, 100)
+        set(value) = sp.edit().putInt(geometryKey(KEY_LIVE_PANEL_H), value.coerceIn(0, 100)).apply()
+
+    /** Zero lets the caption fit the available area. */
+    var liveCaptionSp: Int
+        get() = sp.getInt("live_caption_sp", 0).takeIf { it in 10..48 } ?: 0
+        set(value) = sp.edit().putInt("live_caption_sp", if (value == 0) 0 else value.coerceIn(10, 48)).apply()
+
+    var gameDisplay: String
+        get() = sp.getString("game_display", "panel") ?: "panel"
+        set(value) = sp.edit().putString("game_display", value).apply()
+
+    val activeDisplay get() = if (gameDialogue) gameDisplay else "panel"
+    private fun geometryKey(key: String): String = when (val mode = activeDisplay) {
+        "native", "cinema" -> key + "_" + mode
+        else -> key
+    }
+
+    var liveCaptionStyle: String
+        get() = sp.getString("live_caption_style", "MIST") ?: "MIST"
+        set(value) = sp.edit().putString("live_caption_style", value).apply()
 
     /** 译文面板字号缩放：0.6 ~ 1.8（1.0 为默认）（v1.15.19） */
     var liveTextScale: Float
@@ -718,15 +744,9 @@ class Prefs(context: Context) {
         set(value) = sp.edit()
             .putFloat(KEY_LIVE_TEXT_SCALE, value.coerceIn(0.6f, 1.8f)).apply()
 
-    /**
-     * 译文叠层是否接收触摸。**默认关**。
-     *
-     * 开着的话叠层会盖住整个翻译区域并吃掉那里的一切触摸——对手游/模拟器来说
-     * 等于把屏幕上一块操作区变哑。默认必须关，否则"能翻译但玩不了"。
-     * 需要的用户可以打开，换取"按住叠层看原文"这个手势。
-     */
+    /** Direct caption gestures by default. An explicit click-through choice takes priority. */
     var liveOverlayTouchable: Boolean
-        get() = sp.getBoolean(KEY_LIVE_OVERLAY_TOUCHABLE, false)
+        get() = sp.getBoolean(KEY_LIVE_OVERLAY_TOUCHABLE, true)
         set(value) = sp.edit().putBoolean(KEY_LIVE_OVERLAY_TOUCHABLE, value).apply()
 
     companion object {
@@ -801,6 +821,7 @@ class Prefs(context: Context) {
         private const val KEY_HYMT_CONTEXT = "hymt_context"
         private const val KEY_HYMT_IDLE_UNLOAD = "hymt_idle_unload"
         private const val KEY_CACHE_MAX_ENTRIES = "cache_max_entries"
+        private const val KEY_GAME_MEMORY = "game_memory"
         private const val KEY_GAME_DIALOGUE = "game_dialogue"
         private const val KEY_LIVE_ROI = "live_roi"
         private const val KEY_LIVE_INTERVAL_MS = "live_interval_ms"
