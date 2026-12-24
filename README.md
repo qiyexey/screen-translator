@@ -9,6 +9,11 @@
     · <a href="#隐私与权限">隐私与权限</a>
   </p>
   <p>Android 8.0 及以上 · ARM64 · <a href="LICENSE">MIT 开源协议</a></p>
+  <a href="https://cdn.jsdelivr.net/gh/qiyexey/screen-translator@ff63456669b40e87b93bd98d13eedbc49f22c325/promo/v2.5.0/Qingyi-2.5-film.mp4"><img src="promo/v2.5.0/preview.jpg" width="728" alt="观看轻译 2.5 宣传片，体验沉浸阅读、游戏对白、草稿翻译和双语字幕"></a>
+  <p>
+    <a href="https://cdn.jsdelivr.net/gh/qiyexey/screen-translator@ff63456669b40e87b93bd98d13eedbc49f22c325/promo/v2.5.0/Qingyi-2.5-film.mp4"><strong>▶ 观看《读懂眼前这一屏》</strong></a> · 36 秒
+    · <a href="https://github.com/qiyexey/screen-translator/raw/refs/heads/main/promo/v2.5.0/Qingyi-2.5-film.mp4">下载 MP4</a>
+  </p>
 </div>
 
 **轻译**是一款 Android 沉浸式翻译工具。读外文网页时，译文会覆盖在对应的原文上，随页面滚动更新。回复消息时，先用熟悉的语言写好草稿，预览译文后再替换输入框里的文字。看外语视频可以打开双语字幕，出门遇到看不懂的菜单也可以直接拍照翻译。
