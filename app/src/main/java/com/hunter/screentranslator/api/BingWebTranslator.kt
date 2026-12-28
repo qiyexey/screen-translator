@@ -122,7 +122,11 @@ class BingWebTranslator(
         }
         val ig = Regex("IG:\"([0-9A-Fa-f]{8,})\"").find(html)?.groupValues?.get(1)
             ?: throw RuntimeException("必应页面结构已变（未找到 IG）")
+        // A regional redirect to the v2 translator uses the SERP prefix for the same widget.
+        // Do not mistake an ordinary search result for a translation page.
+        val translatorRoute = pageUrl.encodedPath.trimEnd('/') in setOf("/translator", "/translatorv2")
         val iid = Regex("data-iid=\"(translator\\.[0-9]+)\"").find(html)?.groupValues?.get(1)
+            ?: (if (translatorRoute) Regex("data-iid=\"(SERP\\.[0-9]+)\"").find(html)?.groupValues?.get(1) else null)
             ?: throw RuntimeException("必应页面结构已变（未找到 IID）")
         val m = Regex("params_AbusePreventionHelper\\s*=\\s*\\[([0-9]+),\"([^\"]+)\",([0-9]+)]")
             .find(html)

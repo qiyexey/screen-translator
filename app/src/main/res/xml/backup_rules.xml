@@ -16,5 +16,6 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="screen_translator_secrets.xml" />
+    <exclude domain="sharedpref" path="translation_memory.xml" />
     <exclude domain="sharedpref" path="reading_device.xml" />
 </full-backup-content>

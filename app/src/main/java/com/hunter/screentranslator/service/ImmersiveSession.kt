@@ -18,8 +18,7 @@ import com.hunter.screentranslator.util.Scene
 import com.hunter.screentranslator.util.ReadingRole
 import com.hunter.screentranslator.api.Translator
 import com.hunter.screentranslator.util.RegionText
-import com.hunter.screentranslator.util.inkAt
-import com.hunter.screentranslator.util.sourceType
+import com.hunter.screentranslator.util.appearance
 import com.hunter.screentranslator.util.retainedRows
 import kotlinx.coroutines.withTimeoutOrNull
 import com.hunter.screentranslator.util.ReadingHistory
@@ -175,6 +174,11 @@ internal class ImmersiveSession(
             stop()
             return
         }
+        if (panel?.editing == true) {
+            // Showing the keyboard temporarily moves focus onto our own overlay.
+            val active = service.rootInActiveWindow?.packageName?.toString()
+            if (active == owner || active == service.packageName) return
+        }
         if (event.packageName?.toString() != owner && service.rootInActiveWindow?.packageName?.toString() != owner) {
             stop()
             return
@@ -224,6 +228,7 @@ internal class ImmersiveSession(
         for ((label, node) in page.handles) {
             coroutineContext.ensureActive()
             if (!node.refresh() || !node.isVisibleToUser) continue
+            if (ImmersivePage.isImageNode(node.className)) continue
             if (node.isPassword || node.packageName?.toString() != pkg || node.windowId != page.window) return null
             if (node.isEditable || node.text?.toString()?.trim()?.lines()?.joinToString(" ") { it.trim() } != label.text) continue
             val box = Rect().also(node::getBoundsInScreen)
@@ -351,6 +356,7 @@ internal class ImmersiveSession(
         val buttons = mutableSetOf<RegionText>()
         val headings = mutableSetOf<RegionText>()
         val inputs = mutableListOf<Rect>()
+        val images = mutableListOf<RegionText>()
         var sensitive = false
         var visited = 0
         val job = coroutineContext[Job]!!
@@ -365,8 +371,12 @@ internal class ImmersiveSession(
                 inputs.add(Rect().also(node::getBoundsInScreen))
                 return
             }
+            val start = nodes.size
             val text = node.text?.toString()
-            if (node.isVisibleToUser && !text.isNullOrBlank()) {
+            if (node.isVisibleToUser && ImmersivePage.isImageNode(node.className)) {
+                val box = Rect().also(node::getBoundsInScreen)
+                if (!box.isEmpty) images.add(RegionText("", box.left, box.top, box.right, box.bottom))
+            } else if (node.isVisibleToUser && !text.isNullOrBlank()) {
                 val box = Rect().also(node::getBoundsInScreen)
                 val line = RegionText(text, box.left, box.top, box.right, box.bottom)
                 nodes.add(line)
@@ -374,14 +384,33 @@ internal class ImmersiveSession(
                 if (node.className?.toString()?.endsWith("Button") == true) buttons.add(line)
                 if (Build.VERSION.SDK_INT >= 28 && node.isHeading) headings.add(line)
             }
+            val childStart = nodes.size
             for (i in 0 until node.childCount) {
                 if (sensitive || visited >= 1200) break
                 node.getChild(i)?.let { visit(it, depth + 1) }
             }
+            if (sensitive || visited >= 1200 || nodes.size - start !in 2..25 || !node.isVisibleToUser) return
+            val group = nodes.subList(start, nodes.size)
+            fun protected(row: RegionText) = row in buttons || row in headings
+            fun allowed(row: RegionText) = area?.allows(row, width, height) != false &&
+                inputs.none { Rect.intersects(it, row.bounds()) }
+            val replacements = if (childStart > start) {
+                if (group.any(::protected)) return
+                val paragraph = ImmersivePage.paragraph(nodes[start], nodes.subList(childStart, nodes.size), width, height)
+                    ?: return
+                if (!allowed(paragraph)) return
+                listOf(paragraph)
+            } else {
+                ImmersivePage.paragraphRuns(group, width, height, ::protected, ::allowed) ?: return
+            }
+            group.clear()
+            nodes.addAll(replacements)
         }
         visit(root, 0)
         if (sensitive) return null
-        val safe = nodes.filter { n -> inputs.none { Rect.intersects(it, n.bounds()) } }
+        val safe = nodes.filter { n ->
+            !ImmersivePage.coversArtwork(n, images) && inputs.none { Rect.intersects(it, n.bounds()) }
+        }
         val labels = ImmersivePage.select(safe, width, height, target, App.prefs.skipSameLanguage, area)
         return Page(root.windowId, labels, buttons.intersect(labels.toSet()), headings.intersect(labels.toSet())).also { page ->
             for (label in labels) handles[label]?.let { page.handles[label] = it }
@@ -416,8 +445,9 @@ internal class ImmersiveSession(
                         ensureActive()
                         retained[index]?.let { return@mapIndexed it }
                         val box = row.bounds()
-                        val ink = shot.inkAt(box)
-                        RegionCoverView.Line(box, ink, button = row in page.buttons, source = shot.sourceType(box, ink))
+                        val look = shot.appearance(box, immersive = true)
+                        RegionCoverView.Line(box, look.ink, button = row in page.buttons,
+                            source = look.type, fill = look.fill)
                     }
                 }
             } finally {
@@ -425,12 +455,15 @@ internal class ImmersiveSession(
             }
             coroutineContext.ensureActive()
             if (!stillHere(page)) return
-            val src = App.prefs.sourceLang
+            val src = Experience.source(owner)
             val dst = target
             val presentation = ReadingPresentation(page.labels, lines, view.width, dst,
-                page.buttons, page.headings, Experience.rule(owner).scene == Scene.CHAT)
+                view.resources.displayMetrics.density, page.buttons, page.headings,
+                Experience.rule(owner).scene == Scene.CHAT, pkg = owner)
             val missing = page.labels.indices.filter {
-                retained[it]?.translationKey != presentation.plan.keys[it] || retained[it]?.role != presentation.lines[it].role
+                retained[it]?.translationKey != presentation.plan.keys[it] || retained[it]?.role != presentation.lines[it].role ||
+                    retained[it]?.readingSize != presentation.lines[it].readingSize ||
+                    retained[it]?.centered != presentation.lines[it].centered
             }
             if (missing.isEmpty()) return
             // A neighbouring row can change the context of a still-visible translation.

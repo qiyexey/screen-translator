@@ -54,10 +54,14 @@ class AppFilterActivity : BaseActivity() {
             refreshCount()
         }
         val follow = getString(R.string.v2_rule_follow)
+        fun state(value: Boolean?) = when (value) { true -> "开启"; false -> "关闭"; null -> follow }
+        val sources = linkedMapOf("auto" to "自动识别") + LANG_DISPLAY
         val options = arrayOf(getString(R.string.v2_rule_mode, modes[rule.scene.ordinal]),
             getString(R.string.v2_rule_target, LANG_DISPLAY[rule.target] ?: follow),
             getString(R.string.v2_rule_reply, LANG_DISPLAY[rule.reply] ?: follow),
-            "阅读引擎 · " + (TranslationEngine.entries.find { it.key == rule.engine }?.displayName ?: follow))
+            "阅读引擎 · " + (TranslationEngine.entries.find { it.key == rule.engine }?.displayName ?: follow),
+            "阅读源语言 · " + (sources[rule.source] ?: follow),
+            "智能排版 · " + state(rule.smart), "上下文翻译 · " + state(rule.context))
         MaterialAlertDialogBuilder(this).setTitle(item.label).setItems(options) { _, index ->
             val builder = MaterialAlertDialogBuilder(this).setTitle(item.label)
             if (index == 0) {
@@ -70,6 +74,16 @@ class AppFilterActivity : BaseActivity() {
                             .setNegativeButton(android.R.string.cancel, null).show()
                     } else save(changed)
                 }
+            } else if (index == 4) {
+                builder.setTitle("阅读源语言").setItems((listOf(follow) + sources.values).toTypedArray()) { _, i ->
+                    save(rule.copy(source = sources.keys.elementAtOrNull(i - 1).orEmpty()))
+                }
+            } else if (index >= 5) {
+                builder.setTitle(if (index == 5) "智能排版" else "上下文翻译")
+                    .setItems(arrayOf(follow, "开启", "关闭")) { _, i ->
+                        val selected = listOf(null, true, false)[i]
+                        save(if (index == 5) rule.copy(smart = selected) else rule.copy(context = selected))
+                    }
             } else if (index == 3) {
                 val engines = TranslationEngine.entries.filter { App.prefs.readiness(it) is EngineReadiness.Ready }
                 builder.setTitle("阅读引擎 · 仅本地模式优先")
@@ -190,7 +204,10 @@ class AppFilterActivity : BaseActivity() {
             row.tvLabel.text = item.label
             val rule = Experience.rule(item.pkg)
             row.tvPackage.text = if (rules) listOfNotNull(modes[rule.scene.ordinal],
+                if (rule.source == "auto") "自动识别" else LANG_DISPLAY[rule.source],
                 LANG_DISPLAY[rule.target], LANG_DISPLAY[rule.reply],
+                rule.smart?.let { if (it) "智能排版" else "普通排版" },
+                rule.context?.let { if (it) "结合上下文" else "逐句翻译" },
                 TranslationEngine.entries.find { it.key == rule.engine }?.displayName).joinToString(" · ") else item.pkg
             row.cbPicked.visibility = if (rules) View.GONE else View.VISIBLE
             row.cbPicked.isChecked = item.pkg in picked

@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="@color/tool_coral" android:fillAlpha="0.115"
+        android:pathData="M17,0H31Q48,0 48,17V31Q48,48 31,48H17Q0,48 0,31V17Q0,0 17,0Z" />
+    <path android:fillColor="@color/tool_coral" android:fillAlpha="0.3"
+        android:pathData="M20,23H33Q38,23 38,28V38L33,35H23Q19,35 19,31Z" />
+    <path android:strokeColor="@color/tool_coral" android:strokeWidth="1.8"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M34,20Q38,20 38,25V37L33,34H23Q21,34 20,33" />
+    <path android:fillColor="@color/tool_coral"
+        android:pathData="M15,11H26Q32,11 32,17V23Q32,29 26,29H16L10,33V17Q10,11 15,11Z" />
+    <path android:strokeColor="?attr/colorSurfaceContainerLow" android:strokeWidth="2"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M16,18h10 M16,22h6" />
+</vector>

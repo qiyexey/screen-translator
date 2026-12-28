@@ -71,6 +71,14 @@ jobs:
       - name: Ensure scripts are executable
         run: chmod +x gradlew scripts/*.sh jni/*.sh 2>/dev/null || true
 
+      - name: Check UI resources, language routing and unit tests
+        run: |
+          python3 scripts/verify-palettes.py
+          python3 scripts/verify-strings.py
+          python3 scripts/verify-m3.py
+          python3 scripts/verify-sourcelang.py
+          ./gradlew --no-daemon :app:testDebugUnitTest
+
       # ---- 只有拿到密钥的构建（main / tag / 手动）才做正式签名 ----
       - name: Decode signing keystore
         id: signing
@@ -103,6 +111,13 @@ jobs:
       - name: Build debug (verification only)
         if: steps.signing.outputs.available != 'true'
         run: ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK contents and 16 KB alignment
+        if: steps.signing.outputs.available == 'true'
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          python3 scripts/verify-apk.py "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$APK"
 
       - name: Upload APK
         id: apk

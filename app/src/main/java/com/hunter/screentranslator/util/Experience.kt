@@ -6,8 +6,9 @@ import com.hunter.screentranslator.api.LANG_DISPLAY
 internal enum class Scene { DEFAULT, READ, CHAT, MANUAL, BLOCK }
 
 internal data class AppRule(val scene: Scene = Scene.DEFAULT, val target: String = "", val reply: String = "",
-                            val engine: String = "") {
-    fun encode() = listOf(scene.name, target, reply, engine).joinToString("|")
+                            val engine: String = "", val source: String = "",
+                            val smart: Boolean? = null, val context: Boolean? = null) {
+    fun encode() = listOf(scene.name, target, reply, engine, source, smart ?: "", context ?: "").joinToString("|")
     companion object {
         fun parse(value: String?): AppRule {
             val parts = value.orEmpty().split('|')
@@ -16,7 +17,9 @@ internal data class AppRule(val scene: Scene = Scene.DEFAULT, val target: String
             val engine = parts.getOrNull(3)?.takeIf { key ->
                 com.hunter.screentranslator.api.TranslationEngine.entries.any { it.key == key }
             }.orEmpty()
-            return AppRule(scene, lang(1), lang(2), engine)
+            val source = if (parts.getOrNull(4) == "auto") "auto" else lang(4)
+            return AppRule(scene, lang(1), lang(2), engine, source,
+                parts.getOrNull(5)?.toBooleanStrictOrNull(), parts.getOrNull(6)?.toBooleanStrictOrNull())
         }
     }
 }
@@ -24,6 +27,9 @@ internal data class AppRule(val scene: Scene = Scene.DEFAULT, val target: String
 internal object Experience {
     val store by lazy { App.instance.getSharedPreferences("experience_v2", 0) }
     fun rule(pkg: String?) = AppRule.parse(store.getString("rule.$pkg", null))
+    fun source(pkg: String?) = rule(pkg).source.ifBlank { App.prefs.sourceLang }
+    fun contextFor(pkg: String?) = rule(pkg).context ?: contextual
+
     fun save(pkg: String, rule: AppRule) {
         store.edit().putString("rule.$pkg", rule.encode()).apply()
     }
@@ -37,7 +43,7 @@ internal object Experience {
         get() = store.getInt("script", 0).coerceIn(0, 4)
         set(value) { store.edit().putInt("script", value).apply() }
     var routing: Int
-        get() = store.getInt("routing", 0)
+        get() = store.getInt("routing", 0).takeIf { it in 0..4 } ?: 0
         set(value) { store.edit().putInt("routing", value).apply() }
     var bilingual: Boolean
         get() = store.getBoolean("bilingual", true)

@@ -1,4 +1,18 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:width="52dp" android:height="52dp" android:drawable="@drawable/bg_v2_pill" />
-    <item android:width="26dp" android:height="26dp" android:gravity="center" android:drawable="@drawable/ic_image" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="?attr/colorPrimary" android:fillAlpha="0.115"
+        android:pathData="M17,0H31Q48,0 48,17V31Q48,48 31,48H17Q0,48 0,31V17Q0,0 17,0Z" />
+    <path android:fillColor="?attr/colorPrimary" android:fillAlpha="0.3"
+        android:pathData="M12,13L29,9Q33,8 34,12L37,27Q38,31 34,32L16,36Z" />
+    <path android:fillColor="?attr/colorSurfaceContainerLow"
+        android:pathData="M14,14H32Q36,14 36,18V33Q36,36 32,36H15Q11,36 11,32V18Q11,14 14,14Z" />
+    <path android:fillColor="@color/tool_sun"
+        android:pathData="M25.9,20a2.6,2.6 0,1 1 5.2,0a2.6,2.6 0,1 1 -5.2,0" />
+    <path android:fillColor="?attr/colorPrimary" android:fillAlpha="0.83"
+        android:pathData="M12,29L19,22Q20,21 21,22L32,35H15Q12,35 12,32Z" />
+    <path android:fillColor="?attr/colorPrimary" android:fillAlpha="0.59"
+        android:pathData="M21,35L30,26Q31,25 32,26L36,30V32Q36,35 32,35Z" />
+    <path android:strokeColor="?attr/colorPrimary" android:strokeWidth="1.8"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M15,14H32Q36,14 36,18V32Q36,36 32,36H15Q11,36 11,32V18Q11,14 15,14Z" />
+</vector>

@@ -22,6 +22,16 @@ class RegionTextTest {
             listOf(second, first), listOf(image, first.copy(text = "0K", left = 4))))
     }
 
+    @Test fun multilineAnswerForOneLabelDoesNotResubmit() = runBlocking {
+        var calls = 0
+        val result = translateRegionLines(listOf("Next", "Next"), {
+            calls++
+            Result.success("下一步\n继续")
+        }) { _, _ -> }
+        assertEquals(1, calls)
+        assertEquals(listOf("下一步\n继续", "下一步\n继续"), result)
+    }
+
     @Test fun repeatedLabelsShareOneTranslation() = runBlocking {
         val requests = mutableListOf<String>()
         val chips = mutableMapOf<Int, String>()

@@ -75,7 +75,6 @@
     <string name="common_t09">透明度</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_t01">开启实时翻译并同意系统捕获后，切换到要阅读的应用。从通知栏点「框选区域」，选中一段文字。画面变化时会自动更新译文。</string>
 
     <!-- activity_asr_settings.xml -->
     <string name="asr_settings_t01">API Key（OpenAI 兼容 / Whisper，自建服务可留空）</string>
@@ -90,7 +89,6 @@
     <string name="settings_t01">Whisper 转写接口配置</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_t02">纯文本引擎先在本机识别文字，视觉引擎可直接处理选区图片。云端请求可能计费。旋转屏幕后可能需要重新框选，受保护内容无法截图。</string>
 
     <!-- activity_translate_input.xml -->
     <string name="translate_input_t01">文字翻译</string>
@@ -170,13 +168,13 @@
     <string name="update_details">版本详情</string>
     <string name="update_download">下载 APK</string>
     <string name="update_no_browser">未找到能打开 GitHub 的应用。</string>
-    <string name="about_t01">沉浸阅读\n在首页选择阅读模式。使用标准或兼容模式时，长按悬浮球，选择「沉浸翻译」。使用 OCR 时，授权屏幕捕获后点「译」开始，暂停后长按「译」结束捕获。按住「原」看原文，双击「原」打开阅读面板。\n\n翻译一小段\n拖动悬浮球到文字上松手，或双击悬浮球框选区域。\n\n跨语言回复\n在输入框写好草稿，长按悬浮球选择「翻译草稿」，确认译文后替换。此功能需要无障碍服务和支持读取的输入框。</string>
+    <string name="about_t01"><b>沉浸阅读</b>\n在首页选择模式。标准和兼容模式下，长按悬浮球，选择「沉浸翻译」。使用 OCR 时，授权屏幕捕获后点「译」开始，暂停后长按「译」结束捕获。按住「原」看原文，双击打开阅读面板。\n\n<b>翻译一小段</b>\n拖动悬浮球到文字上松手，或双击悬浮球框选区域。\n\n<b>跨语言回复</b>\n在输入框写好草稿，长按悬浮球选择「翻译草稿」，确认译文后替换。此功能需要无障碍服务和支持读取的输入框。\n\n<b>文档与漫画</b>\n点「文档与批量」打开 PDF、EPUB 或连续图片。单页漫画可在「图片翻译」切换到漫画模式。\n\n<b>面对面对话</b>\n分别选好语言，点「输入法语音」后使用键盘上的麦克风。核对文字再点「翻译」。</string>
 
     <!-- activity_permission.xml -->
     <string name="permission_t01">如果悬浮球经常消失，请在系统电池设置中允许本应用在后台运行。</string>
 
     <!-- activity_main.xml -->
-    <string name="main_btn_image_translate_content_description">图片翻译</string>
+    <string name="main_btn_image_translate_content_description">图片翻译，支持单图和漫画</string>
 
     <!-- activity_engine_settings.xml -->
     <string name="engine_settings_t08">在 Google Cloud Console 启用 Cloud Translation API 后创建 API Key。注意大陆网络需自备访问条件</string>
@@ -212,7 +210,6 @@
     <!-- activity_main.xml -->
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_t06">已知限制（如实说明）</string>
 
     <!-- activity_permission.xml -->
     <string name="permission_btn_enable_accessibility">开启</string>
@@ -234,7 +231,6 @@
     <string name="engine_settings_t17">彩云 Token</string>
 
     <!-- activity_live_translate.xml -->
-    <string name="live_translate_t07">怎么用</string>
 
     <!-- activity_settings.xml -->
     <string name="settings_t03">悬浮球 / 划词 / 全屏 / 复制 / 结果面板</string>
@@ -254,7 +250,7 @@
     <string name="trigger_settings_t06">所有页面自动翻译整屏：干扰大、费 API，慎开</string>
 
     <!-- activity_main.xml -->
-    <string name="main_btn_camera_translate_content_description">拍照翻译</string>
+    <string name="main_btn_camera_translate_content_description">拍照翻译，点文字翻译单行或按快门翻译整张照片</string>
 
     <!-- activity_engine_settings.xml -->
     <string name="engine_settings_t18">首次推荐 Hy-MT3 Q4。旧版文件会保留，切换后请下载对应模型。闲置 5 分钟或内存吃紧时自动卸载。</string>
@@ -527,7 +523,7 @@
     <string name="live_translate_t19">默认关：译文贴在选区外侧，不遮挡原文，所以完全不闪。打开后译文会盖在原文上（观感更接近原生汉化），但为了拍到下面的游戏画面，叠层必须周期性隐藏，因此会闪。二选一，按需取舍。</string>
 
     <!-- activity_voice_translate.xml -->
-    <string name="voice_translate_t02">🎤 语音翻译</string>
+    <string name="voice_translate_t02">语音翻译</string>
 
     <!-- activity_tts_settings.xml -->
     <string name="tts_settings_t08">🔊 朗读</string>
@@ -581,7 +577,7 @@
     <string name="history_btn_favorite">收藏</string>
     <string name="history_btn_unfavorite">取消收藏</string>
     <string name="history_count">共 %1$d 条</string>
-    <string name="history_empty_all">还没有翻译记录。\n开启无障碍服务或使用悬浮球翻译后，结果会自动记在这里。</string>
+    <string name="history_empty_all">还没有翻译记录\n用悬浮球翻译后，可以在这里回看。</string>
     <string name="history_empty_favorites">还没有收藏的记录。\n点条目右上角的星标可加入收藏。</string>
     <string name="history_empty_search">没有匹配「%1$s」的记录</string>
     <string name="camera_translate_t05">没有相机权限，无法拍照</string>
@@ -597,7 +593,7 @@
     <string name="image_translate_t11">选区太小，请拖出一个更大的框</string>
     <!-- v1.25.0 相册选图：把"选图"做成与"截屏"并列的一等来源 -->
     <string name="image_translate_btn_gallery">从相册选择</string>
-    <string name="image_translate_t13">点「从相册选择」挑一张图，也可以在别的 App 里「分享 → 翻译图片」。要翻正在看的画面，用悬浮球框选或全屏翻译。</string>
+    <string name="image_translate_t13">选择翻译方式，再打开照片、截图或单页漫画。</string>
     <string name="image_translate_t14">正在读取图片…</string>
     <string name="image_translate_t15">这张图片读不出来，可能已被删除或无权访问，换一张试试。</string>
     <!-- v1.25.0 译文原位覆盖：默认把每行译文盖回原文位置，可切回框选 -->
@@ -618,9 +614,9 @@
     <string name="voice_translate_t08">需要麦克风权限才能语音识别</string>
 
     <!-- v1.21.0 首页视觉重构：把高频选择前移，不再全塞进设置 -->
-    <string name="main_quick_image">图片</string>
-    <string name="main_quick_camera">拍照</string>
-    <string name="main_quick_voice">语音</string>
+    <string name="main_quick_image">图片翻译</string>
+    <string name="main_quick_camera">拍照翻译</string>
+    <string name="main_quick_voice">语音翻译</string>
     <string name="main_live_title">实时屏幕翻译</string>
     <string name="main_live_desc">框选区域，跟随画面更新译文</string>
     <string name="main_live_action">打开实时翻译</string>
@@ -647,7 +643,7 @@
     <string name="settings_permission_summary_missing">有权限未开启 · 点此修复</string>
 
     <string name="game_memory">对白记忆与角色译名</string>
-    <string name="game_memory_hint">本次框选内统一角色标签。支持上下文的主 AI 引擎会额外收到最多两段近期短对白及译文，可能增加用量。切换游戏前请暂停以清空记忆。</string>
+    <string name="game_memory_hint">本次框选内统一角色和带标记的术语。支持上下文的主 AI 引擎最多参考两段短对白及译文，优先同一角色最近一分钟的台词，可能增加用量。切换游戏前请暂停以清空记忆。</string>
     <string name="game_memory_disabled">请先在「翻译中心」开启「上下文翻译」。</string>
     <string name="game_dialogue">游戏对话模式</string>
     <string name="game_dialogue_hint">紧贴对白框选，尽量避开动态背景。默认 400ms 档会根据对白节奏自动调速，覆盖原文时保持常规频率。下方「译文框外观」可选择显示方式。</string>
@@ -670,7 +666,6 @@
     <string name="ui_no_clip">剪贴板里没有文字</string>
     <string name="ui_copy">复制</string>
     <string name="ui_copied">已复制译文</string>
-    <string name="ui_idle">待启动</string>
     <string name="ui_manage">管理实时翻译</string>
     <string name="ui_count">%1$d 字符</string>
     <string name="ui_ready">已开启</string>
@@ -727,7 +722,7 @@
     <string name="immersive_failed">沉浸翻译已停止，请检查网络和翻译引擎配置</string>
     <string name="immersive_permission">检查权限</string>
     <string name="v2_rules">应用规则</string>
-    <string name="v2_rules_help">点选应用设置阅读或聊天模式。自动翻译会读取页面文字，云端引擎可能计费。应用过滤名单优先。</string>
+    <string name="v2_rules_help">点选应用，单独设置阅读语言、引擎、智能排版和上下文翻译。自动翻译会读取页面文字，云端引擎可能计费。应用过滤名单优先。</string>
     <string name="v2_rule_count">已配置 %1$d 个应用</string>
     <string name="v2_rule_target">阅读语言 · %1$s</string>
     <string name="v2_rule_reply">回复语言 · %1$s</string>
@@ -761,7 +756,7 @@
     <string name="v2_tone">AI 回复语气</string>
     <string name="v2_usage">翻译用量与费用</string>
     <string name="v2_speech">设备端语音识别</string>
-    <string name="v2_rules_intro">为每个应用设置自动阅读、聊天或手动模式。聊天模式下，输入内容后长按悬浮球预览草稿。阅读中可双击「原」选择翻译草稿，确认后才替换，发送由你操作。</string>
+    <string name="v2_rules_intro">可为不同应用选择自动阅读、聊天或手动模式。聊天时长按悬浮球预览翻译草稿，确认后替换，发送由你操作。</string>
     <string name="v2_title1">阅读与交流</string>
     <string name="v2_title2">翻译与隐私</string>
     <string name="v2_title3">影音字幕</string>
@@ -794,11 +789,13 @@
     <string name="v2_models">%1$d 个模型就绪 · 占用 %2$.1f MB</string>
     <string name="v2_speech_on">仅设备端</string>
     <string name="v2_speech_off">系统默认</string>
-    <string name="v2_tone_note">语气仅对支持提示词的 AI 主引擎生效。其他引擎按原意翻译。</string>
+    <string name="v2_tone_note">回复语气仅对支持提示词的 AI 主引擎生效。</string>
     <string name="v2_caption_clear">清除本次字幕</string>
     <string name="v2_reset_note">将清空本机累计用量，保留单价设置。</string>
     <string-array name="v2_routes">
         <item>主引擎与备用</item><item>智能 · 短句优先本地</item><item>仅本地翻译</item>
+        <item>智能均衡 · 结合语境、速度与失败记录</item>
+        <item>节省用量 · 本地优先，失败后可联网</item>
     </string-array>
     <string-array name="v2_tones">
         <item>保持原意</item><item>日常口语</item><item>商务礼貌</item>
@@ -813,7 +810,7 @@
     <string name="v2_live_on">字幕运行中</string>
     <string name="v2_history_hint">仅保留最近一次启动后的 1000 条字幕，退出进程或重新开录后清空。</string>
     <string name="v2_caption_stop_hint">系统通知或本页可随时停止采集。</string>
-    <string name="v2_shortcut_help">长按悬浮球选择沉浸翻译。阅读时按住「原」看原文，双击「原」查看双语对照、调整样式或框选区域。轻点面板中的句子可复制、朗读或重译。</string>
+    <string name="v2_shortcut_help">长按悬浮球选择「沉浸翻译」。阅读时按住「原」看原文，双击可查看双语对照、调整样式或框选区域。</string>
     <string name="v2_ocr">离线文字识别</string>
     <string name="v2_ocr_hint">内置中、日、韩及拉丁文字模型。源语言设为自动时，可指定常用模型。明确指定的源语言始终优先。</string>
     <string name="v2_unset">未设置单价</string>
@@ -823,9 +820,8 @@
         <item>按场景选择</item><item>中文</item><item>日文</item><item>韩文</item><item>拉丁文字</item>
     </string-array>
     <string name="home_setup">开始设置</string>
-    <string name="home_short_sub">字幕</string>
-    <string name="home_modes">更多方式</string>
-    <string name="home_read">屏幕阅读</string>
+    <string name="home_short_sub">双语字幕</string>
+    <string name="home_modes">翻译管理</string>
     <string name="power_optional">可选 · 减少悬浮球意外消失</string>
     <string name="power_ready">已忽略电池优化</string>
     <string name="live_adjust">调整识别频率、译文样式与位置</string>
@@ -849,6 +845,12 @@
     <string name="theme_hint">图片仅保存在本机，用于轻译应用内页面。透明度越高，图片越淡。</string>
     <string name="theme_read_error">无法读取这张图片，请换一张试试</string>
     <string name="theme_save_error">背景保存失败，请检查可用空间后重试</string>
+    <string name="scene_ferry">江上归舟</string>
+    <string name="scene_lighthouse">海岸灯塔</string>
+    <string name="scene_observatory">星月天文台</string>
+    <string name="scene_blossom">樱花小桥</string>
+    <string name="scene_dunes">沙丘热气球</string>
+    <string name="scene_alpine">雪山木屋</string>
     <string name="theme_jade">翡翠绿</string>
     <string name="theme_ocean">海洋蓝</string>
     <string name="theme_iris">鸢尾紫</string>
@@ -885,13 +887,90 @@
     <string name="smart_intro">智能模式会先用标准模式。阅读时无障碍断开后，未重连前推荐 OCR。24 小时内断开两次会记住 OCR 偏好，重新稳定阅读 1 分钟后恢复标准模式。</string>
     <string name="smart_ocr_reason">这台设备在阅读时出现过无障碍断开，建议使用 OCR。每次捕获屏幕都需要你确认。</string>
     <string name="smart_reset">重试标准模式</string>
-    <string name="smart_nodes_ready">智能 · 标准模式，长按悬浮球进入</string>
-    <string name="smart_ocr_ready">智能 · 无障碍曾断开，建议使用 OCR</string>
+    <string name="smart_nodes_ready">智能模式 · 长按悬浮球进入</string>
+    <string name="smart_ocr_ready">连接不稳定，建议使用 OCR</string>
     <string name="smart_ocr_optional">OCR 无需此权限</string>
     <string name="smart_permissions">OCR 悬浮窗已就绪，草稿替换仍需无障碍</string>
-    <string name="smart_setup">智能 · 首次使用请设置无障碍和悬浮球</string>
+    <string name="smart_setup">在原页面阅读译文</string>
     <string name="reading_layout">智能排版</string>
-    <string name="reading_layout_help">根据标题、正文、按钮和聊天气泡调整字重、换行与对齐。关闭后沿用基础排版。</string>
+    <string name="reading_layout_help">按标题、正文、按钮和聊天气泡调整字号、字重与对齐。</string>
     <string name="reading_context">上下文翻译</string>
-    <string name="reading_context_help">结合当前画面中的相邻正文或对话翻译。使用云端引擎时，相关行会一起发送，可能增加用量。关闭后恢复原有的按行批量翻译。</string>
+    <string name="reading_context_help">结合相邻正文或对话翻译。使用云端引擎时，相关文字会一起发送，可能增加用量。</string>
+    <string name="remember_translation">记住译法</string>
+    <string name="translation_memory">翻译记忆库</string>
+    <string name="image_mode_selector">%1$s　▾</string>
+    <string name="glossary_suggest">从历史和记忆库提取候选术语</string>
+    <string name="route_balanced_info">文本根据近期耗时和失败情况选择引擎。普通短句优先本地，长文、角色对白、小说和漫画优先主引擎。可能调用已配置的云端引擎。应用指定的阅读引擎和图片翻译仍按原设置。</string>
+    <string name="route_economy_info">文本优先本地处理。失败、超出本地长度上限或模型不可用时可调用已配置的云端引擎。应用指定的阅读引擎和图片翻译仍按原设置。需要完全离线时请选择「仅本地翻译」。</string>
+    <string name="reader_title">双语阅读</string>
+    <string name="main_quick_reader">文档与批量</string>
+    <string name="reader_home">文档与批量图片</string>
+    <string name="talk_title">面对面对话</string>
+    <string name="reader_position">%1$d / %2$d</string>
+    <string name="reader_working">正在识别与翻译第 %1$d / %2$d 页…</string>
+    <string name="reader_stop">停止翻译</string>
+    <string name="reader_all">翻译全部</string>
+    <string name="talk_mic">输入法语音</string>
+    <string name="talk_output">等待对方的译文</string>
+    <string name="talk_input_hint">输入要说的话</string>
+    <string name="talk_keyboard_help">点键盘麦克风说话，核对后翻译</string>
+    <string name="talk_flip">翻转上半屏</string>
+    <string name="talk_unflip">恢复方向</string>
+    <string name="talk_speak">朗读</string>
+    <string name="talk_submit">翻译</string>
+    <string name="reader_cannot_open">无法打开，请使用 128 MB 以内、未加密的 PDF 或文字版 EPUB</string>
+    <string name="reader_change">换文件</string>
+    <string name="reader_pick">选择阅读内容</string>
+    <string name="reader_docs">PDF 与 EPUB</string>
+    <string name="reader_docs_hint">整页原文与译文，最大 128 MB</string>
+    <string name="reader_images">批量图片</string>
+    <string name="reader_images_hint">照片与截图，一次最多 20 张</string>
+    <string name="reader_comics">批量漫画</string>
+    <string name="reader_comics_hint">在原图上汉化对白，拖动对比原图</string>
+    <string name="reader_privacy">文档和漫画先显示原文，切到译文或对照时翻译当前页。批量图片自动翻译第一张。使用云端引擎时会发送文字。</string>
+    <string name="reader_languages">%1$s → %2$s</string>
+    <string name="home_source">原文语言</string>
+    <string name="home_target">译文语言</string>
+    <string name="home_action_label">%1$s，%2$s</string>
+    <string name="image_open_prompt">点这里选择图片</string>
+    <string name="image_share_prompt">也可以从其他应用分享图片到轻译</string>
+    <string name="live_usage"><b>怎么用</b>\n开启实时翻译并同意系统捕获后，切换到要阅读的应用。从通知栏点「框选区域」，选中一段文字。画面变化时会自动更新译文。\n\n<b>注意事项</b>\n纯文本引擎先在本机识别文字，视觉引擎可直接处理选区图片。云端请求可能计费。旋转屏幕后可能需要重新框选，受保护内容无法截图。</string>
+    <string name="reader_original">原文页</string>
+    <string name="reader_translated">译文页</string>
+    <string name="reader_parallel">对照</string>
+    <string name="reader_original_help">点「译文页」翻译当前页，可双指缩放</string>
+    <string name="reader_comic_original">原图</string>
+    <string name="reader_comic_translated">汉化图</string>
+    <string name="reader_comic_dialogue">对白</string>
+    <string name="reader_comic_help">点「汉化图」翻译本页，可双指缩放</string>
+    <string name="reader_translate_comic">汉化本页</string>
+    <string name="reader_show_comic">查看汉化图</string>
+    <string name="reader_comic_done">已处理 %1$d / %2$d 张 · 失败 %3$d 张</string>
+    <string name="reader_comic_copy">长按气泡复制对白，点「对照」看原图</string>
+    <string name="reader_comic_compare">左右拖动分隔线，左侧原图，右侧汉化图</string>
+    <string name="reader_comic_divider">原图和汉化图对照，左侧原图，右侧汉化图</string>
+    <string name="reader_copy">复制译文</string>
+    <string name="reader_copy_failed">复制失败，请长按选择文字后重试</string>
+    <string name="reader_retry">重试本页</string>
+    <string name="reader_stopped">已停止，可重试或翻页</string>
+    <string name="reader_pdf_help">长按复制单行，点「复制译文」复制整页</string>
+    <string name="reader_translated_help">点「对照」可查看完整文字</string>
+    <string name="reader_select_text">长按选择文字，点页码可跳转</string>
+    <string name="reader_rendering">正在打开原文页…</string>
+    <string name="reader_no_words">这页没有识别到文字，已保留原页</string>
+    <string name="reader_translation_failed">翻译失败，已保留原页，可重试</string>
+    <string name="reader_page_failed">本页暂时无法显示，请重试或翻页</string>
+    <string name="reader_plain">系统网页组件不可用，已切换为文字阅读</string>
+    <string name="reader_direction">翻译方向</string>
+    <string name="reader_library">选择文件</string>
+    <string name="reader_privacy_title">翻译范围与隐私</string>
+    <string name="center_reply_section">应用与回复</string>
+    <string name="center_read_section">沉浸阅读</string>
+    <string name="welcome_overview">在外文页面上直接阅读译文，照常点击和滚动。</string>
+    <string name="welcome_read">读文档和漫画</string>
+    <string name="welcome_read_note">对照原文与译文，长按复制译文。</string>
+    <string name="welcome_talk">面对面交谈</string>
+    <string name="welcome_talk_note">两人各用半屏，打字或用输入法说话。</string>
+    <string name="welcome_start">随时开始翻译</string>
+    <string name="welcome_start_note">可以先跳过设置，直接翻译文字、照片或语音。</string>
 </resources>

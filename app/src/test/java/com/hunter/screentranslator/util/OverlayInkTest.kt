@@ -68,10 +68,48 @@ class OverlayInkTest {
 
     @Test fun projectionFeathersThePaperWithoutHardBorders() {
         val pixels = IntArray(30 * 12) { -1 }
+        pixels[96] = -16777216
         OverlayInk(-1, -16777216).compensate(pixels, 30, 0.8f)
         assertEquals(-1, pixels.first())
         assertEquals(-1, pixels.last())
         assertTrue((pixels[31] and 255) > (pixels[95] and 255))
+    }
+
+    @Test fun coloredWarningDoesNotTintTheEntireTranslucentStrip() {
+        val bg = 0xffe9f7f8.toInt()
+        val fg = 0xffe26922.toInt()
+        val pixels = IntArray(120 * 24) { if (it % 8 == 0) fg else bg }
+        OverlayInk(bg, fg).compensate(pixels, 120, .8f)
+        fun composite(i: Int, src: Int, shift: Int) =
+            (4 * (pixels[i] ushr shift and 255) + (src ushr shift and 255)) / 5
+        val center = 120 * 12 + 48
+        for (shift in listOf(16, 8, 0)) {
+            assertTrue(kotlin.math.abs(composite(center, fg, shift) - composite(center + 1, bg, shift)) <= 2)
+        }
+        assertTrue(composite(center, fg, 0) - composite(center, fg, 16) in 13..17)
+    }
+
+    @Test fun replacementColorMustNotChangeThePaperOrTheOppositeMargin() {
+        for ((bg, fg) in listOf(0xff150f0f.toInt() to -1, 0xffe9f7f8.toInt() to 0xffed7322.toInt())) {
+            val a = IntArray(220 * 42) { if (it % 220 in 30..75 && it / 220 in 10..30) fg else bg }
+            val b = a.copyOf()
+            OverlayInk(bg, -1).compensate(a, 220, .8f)
+            OverlayInk(bg, -16777216).compensate(b, 220, .8f)
+            assertArrayEquals(a, b)
+            assertEquals(bg, a[20 * 220 + 174])
+        }
+    }
+
+    @Test fun unobstructedMidtoneGradientCanBeRecoveredWithinRoundingError() {
+        val ink = OverlayInk(0xff456980.toInt(), -1, 0xff90afc2.toInt())
+        val pixels = IntArray(100 * 20) { if (it % 7 == 0) -1 else -16777216 }
+        val original = pixels.copyOf()
+        ink.compensate(pixels, 100, .8f)
+        for (i in pixels.indices) {
+            val expected = OverlayInk.blend(ink.start, ink.end, i % 100, 99)
+            val shown = OverlayInk.blend(original[i], pixels[i], 204, 255)
+            assertTrue(OverlayInk.distance(expected, shown) <= 1)
+        }
     }
 
     @Test fun projectionKeepsGradientDirectionAndOpaquePixels() {

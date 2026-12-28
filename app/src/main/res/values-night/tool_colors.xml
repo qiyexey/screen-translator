@@ -1,0 +1,10 @@
+<resources>
+    <color name="tool_lake">#93C3FF</color>
+    <color name="tool_lake_soft">#1D93C3FF</color>
+    <color name="tool_sun">#FFBA8E</color>
+    <color name="tool_sun_soft">#1DFFBA8E</color>
+    <color name="tool_plum">#C7B4FF</color>
+    <color name="tool_plum_soft">#1DC7B4FF</color>
+    <color name="tool_coral">#FFACC3</color>
+    <color name="tool_coral_soft">#1DFFACC3</color>
+</resources>

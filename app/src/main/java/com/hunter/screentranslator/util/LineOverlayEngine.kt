@@ -145,7 +145,15 @@ class LineOverlayEngine(
      * 因为"怎么显示"（FIT_CENTER / CENTER_CROP）由宿主决定，
      * 而 [frameTransform] 必须与宿主采用的是**同一套规则**。
      */
+    @Volatile private var generation = 0
+    var comic = false
     fun setFrame(bmp: Bitmap?) {
+        generation++
+        if (busy) {
+            busy = false
+            host.onBusy(false)
+            host.onProgress(false)
+        }
         frame = bmp
         clearChips()
         lines = emptyList()
@@ -187,26 +195,13 @@ class LineOverlayEngine(
 
     private fun dp(v: Int): Int = (v * density()).toInt()
 
-    /**
-     * 冻结帧在屏幕上的实际显示矩形。
-     *
-     * 规则与 `ImageView.ScaleType.CENTER_CROP`（以及 `PreviewView.FILL_CENTER`）一致：
-     * `scale = max(vw/bw, vh/bh)`，然后居中（超出的部分被裁掉）。
-     *
-     * **必须按 max 而不是 min** —— 用 min（FIT_CENTER）算出来的贴片位置会整体
-     * 偏移一圈留白，正是"贴歪了"这种反馈的成因。
-     *
-     * 本方法刻意**不做成 open**：引擎的两个宿主（拍照翻译 / 图片翻译）都统一用
-     * CENTER_CROP，规则只有一套才有"改一处、两处同步"。哪天真要让某个宿主用
-     * 别的规则，正确做法是把规则本身抽成引擎的构造参数，而不是各自 override ——
-     * override 会让"同源"这个不变量重新变得靠人自觉。
-     */
+    /** 漫画与 FIT_CENTER 同步，普通图片与拍照使用 CENTER_CROP。 */
     fun frameTransform(): RectF? {
         val bmp = frame ?: return null
         val vw = host.rootView.width.toFloat()
         val vh = host.rootView.height.toFloat()
         if (vw <= 0f || vh <= 0f || bmp.width <= 0 || bmp.height <= 0) return null
-        val scale = maxOf(vw / bmp.width, vh / bmp.height)
+        val scale = if (comic) minOf(vw / bmp.width, vh / bmp.height) else maxOf(vw / bmp.width, vh / bmp.height)
         val dw = bmp.width * scale
         val dh = bmp.height * scale
         val left = (vw - dw) / 2f
@@ -292,8 +287,33 @@ class LineOverlayEngine(
         }
         val source = visible(box) ?: return
         chips.remove(index)?.let { host.overlayHost.removeView(it) }
-        val chip = TranslatedLabel(host.context, translated, frame.inkAt(box), source.height())
-        val bounds = chip.fittedBox(source, w, h, lines.asSequence().mapNotNull { visible(it.box) })
+        val chip: View
+        val bounds: Rect
+        if (comic) {
+            val row = lines[index]
+            val mask = row.bubble?.inkBounds ?: box
+            val surface = frame.comicAppearance(row)
+            val lettering = ComicLettering(row, translated, surface.ink.text)
+            val area = Rect(box).apply { union(mask) }
+            bounds = visible(area) ?: source
+            chip = object : View(host.context) {
+                private val cover = Paint()
+                init { contentDescription = translated }
+
+                override fun onDraw(canvas: Canvas) {
+                    canvas.save()
+                    canvas.scale(width.toFloat() / area.width(), height.toFloat() / area.height())
+                    canvas.translate(-area.left.toFloat(), -area.top.toFloat())
+                    surface.drawPaper(canvas, mask, cover)
+                    lettering.draw(canvas)
+                    canvas.restore()
+                }
+            }
+        } else {
+            val label = TranslatedLabel(host.context, translated, frame.inkAt(box, matchSource = true), source.height())
+            bounds = label.fittedBox(source, w, h, lines.asSequence().mapNotNull { visible(it.box) })
+            chip = label
+        }
         host.overlayHost.addView(chip, FrameLayout.LayoutParams(bounds.width(), bounds.height()).apply {
             leftMargin = bounds.left
             topMargin = bounds.top
@@ -335,6 +355,8 @@ class LineOverlayEngine(
         scope: kotlinx.coroutines.CoroutineScope,
         translator: com.hunter.screentranslator.api.Translator? = null
     ) {
+        val version = generation
+        val batch = lines
         val targets = indices.filter { it in lines.indices }
         if (targets.isEmpty()) return
         busy = true
@@ -350,13 +372,15 @@ class LineOverlayEngine(
         host.onStatus(progressText(0))
 
         scope.launch {
-            val tr = translator ?: TranslatorFactory.current()
+            val tr = translator ?: if (comic) TranslatorFactory.comic() else TranslatorFactory.current()
             val target = App.prefs.targetLang
+            val from = if (comic) ComicProof.pageSource(batch.map { it.text }, App.prefs.sourceLang, target)
+                else App.prefs.sourceLang
 
             // 同文行合并成一组：一组 = 一次请求
             val groups = LinkedHashMap<String, MutableList<Int>>()
             for (i in targets) {
-                val key = lines[i].text.trim()
+                val key = batch[i].text.trim()
                 if (key.isEmpty()) continue
                 groups.getOrPut(key) { mutableListOf() }.add(i)
             }
@@ -366,13 +390,16 @@ class LineOverlayEngine(
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
                         withContext(Dispatchers.Main) {
+                            if (generation != version) return@withContext
                             inFlight.addAll(group)
                             onInFlightChanged()
                         }
-                        val text = lines[group.first()].text.trim()
-                        val result = runCatching { tr.translate(text, target, App.prefs.sourceLang) }
+                        if (generation != version) return@withPermit
+                        val text = batch[group.first()].text.trim()
+                        val result = runCatching { tr.translate(text, target, from) }
                             .getOrElse { Result.failure(it) }
                         withContext(Dispatchers.Main) {
+                            if (generation != version) return@withContext
                             inFlight.removeAll(group.toSet())
                             val out = result.getOrNull()
                             if (!out.isNullOrBlank()) {
@@ -394,6 +421,7 @@ class LineOverlayEngine(
                 }
             }.awaitAll()
 
+            if (generation != version) return@launch
             busy = false
             host.onBusy(false)
             host.onProgress(false)

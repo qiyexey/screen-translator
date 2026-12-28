@@ -42,6 +42,7 @@ class HistoryActivity : BaseActivity() {
         b.topAppBar.setNavigationOnClickListener { finish() }
         b.topAppBar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                R.id.action_memory -> { MemoryDialogs(this).library(); true }
                 R.id.action_export -> { exportHistory(); true }
                 R.id.action_clear -> { confirmClear(); true }
                 else -> false
@@ -92,6 +93,8 @@ class HistoryActivity : BaseActivity() {
         v.tvSource.visibility = if (item.source.isBlank()) View.GONE else View.VISIBLE
         v.tvSource.text = item.source
         v.tvTranslated.text = item.translated
+        v.btnRemember.visibility = if (item.source.isBlank()) View.GONE else View.VISIBLE
+        v.btnRemember.setOnClickListener { MemoryDialogs(this).remember(item) }
 
         v.btnCopy.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

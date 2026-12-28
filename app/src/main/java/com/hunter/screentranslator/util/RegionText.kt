@@ -41,7 +41,7 @@ internal suspend fun translateRegionLines(
     val whole = translate(groups.keys.joinToString("\n")).getOrThrow()
     ensureActive()
     check(whole.isNotBlank()) { "引擎返回了空译文" }
-    val split = whole.trim().lines().map { it.trim() }
+    val split = if (groups.size == 1) listOf(whole.trim()) else whole.trim().lines().map { it.trim() }
     val aligned = split.size == groups.size && split.none { it.isBlank() }
     val out = MutableList<String?>(lines.size) { null }
     val permits = Semaphore(3)

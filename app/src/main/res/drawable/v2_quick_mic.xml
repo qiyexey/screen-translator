@@ -1,4 +1,16 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:width="52dp" android:height="52dp" android:drawable="@drawable/bg_v2_counter" />
-    <item android:width="26dp" android:height="26dp" android:gravity="center" android:drawable="@drawable/ic_mic" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="@color/tool_plum" android:fillAlpha="0.115"
+        android:pathData="M17,0H31Q48,0 48,17V31Q48,48 31,48H17Q0,48 0,31V17Q0,0 17,0Z" />
+    <path android:fillColor="@color/tool_plum"
+        android:pathData="M18,16A6,6 0,0 1 30,16V24A6,6 0,0 1 18,24Z" />
+    <path android:strokeColor="?attr/colorSurfaceContainerLow" android:strokeWidth="1.55"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M19,18h3 M19,22h3 M26,18h3 M26,22h3" />
+    <path android:strokeColor="@color/tool_plum" android:strokeWidth="2"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M14,24A10,10 0,0 0 34,24 M24,34v4 M20,38h8" />
+    <path android:strokeColor="@color/tool_plum" android:strokeWidth="1.5"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M11,19v3 M14,17v4 M34,17v4 M37,19v3" />
+</vector>

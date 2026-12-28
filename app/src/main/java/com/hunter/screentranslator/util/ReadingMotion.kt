@@ -3,9 +3,10 @@ package com.hunter.screentranslator.util
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Sparse luminance samples avoid allocating an OCR bitmap on every motion check. */
+/** Sparse luminance and hue samples avoid a full OCR bitmap on every motion check. */
 internal class ReadingProbe private constructor(
-    private val width: Int, private val height: Int, private val samples: ByteArray
+    private val width: Int, private val height: Int, private val samples: ByteArray,
+    private val chroma: ByteArray
 ) {
     companion object {
         private const val COLS = 96
@@ -14,22 +15,49 @@ internal class ReadingProbe private constructor(
         private fun gray(color: Int): Byte =
             (((color shr 16 and 255) * 3 + (color shr 8 and 255) * 6 + (color and 255)) / 10 - 128).toByte()
 
-        fun columns(width: Int, height: Int, column: (Int) -> IntArray): ReadingProbe {
+        // Four bits each for red-green and blue-green. Compare with a one-bin
+        // tolerance to avoid refreshing on compression noise at a bin boundary.
+        private fun chroma(color: Int): Byte {
+            val offset = 256 - (color shr 8 and 255)
+            val r = ((color shr 16 and 255) + offset) shr 5
+            val b = ((color and 255) + offset) shr 5
+            return (r * 16 + b).toByte()
+        }
+
+        private fun recolored(a: Byte, b: Byte) = a != b &&
+            (abs((a.toInt() and 15) - (b.toInt() and 15)) > 1 ||
+                abs((a.toInt() and 240) - (b.toInt() and 240)) > 16)
+
+        fun columns(width: Int, height: Int, area: ReadingArea? = null, column: (Int) -> IntArray): ReadingProbe {
             val values = ByteArray(COLS * height)
+            val colors = ByteArray(values.size)
+            val bounds = area?.scaled(width, height)
             for (i in 0 until COLS) {
-                val pixels = column(x(i, width))
-                for (j in 0 until height) values[j * COLS + i] = gray(pixels[j])
+                val px = x(i, width)
+                val inside = bounds != null && px in bounds.left until bounds.right
+                if (area?.exclude == false && !inside) continue
+                val pixels = column(px)
+                for (j in 0 until height) {
+                    if (area != null && (inside && j in bounds.top until bounds.bottom) == area.exclude) continue
+                    values[j * COLS + i] = gray(pixels[j])
+                    colors[j * COLS + i] = chroma(pixels[j])
+                }
             }
-            return ReadingProbe(width, height, values)
+            return ReadingProbe(width, height, values, colors)
         }
 
         fun sample(width: Int, height: Int, row: (Int) -> IntArray): ReadingProbe {
             val values = ByteArray(COLS * height)
+            val colors = ByteArray(values.size)
             for (j in 0 until height) {
                 val pixels = row(j)
-                for (i in 0 until COLS) values[j * COLS + i] = gray(pixels[x(i, width)])
+                for (i in 0 until COLS) {
+                    val pixel = pixels[x(i, width)]
+                    values[j * COLS + i] = gray(pixel)
+                    colors[j * COLS + i] = chroma(pixel)
+                }
             }
-            return ReadingProbe(width, height, values)
+            return ReadingProbe(width, height, values, colors)
         }
     }
 
@@ -60,7 +88,8 @@ internal class ReadingProbe private constructor(
             val delta = dy * COLS
             for (i in 0 until count) {
                 val k = offsets[i]
-                cost += abs(samples[k] - next.samples[k + delta])
+                cost += if (recolored(chroma[k], next.chroma[k + delta])) 255
+                        else abs(samples[k] - next.samples[k + delta])
                 if (cost > cutoff) break
             }
             return cost
@@ -91,28 +120,118 @@ internal class ReadingProbe private constructor(
         return (shift.toFloat() * screenHeight / height).roundToInt()
     }
 
-    fun differs(other: ReadingProbe, ignore: List<RegionText> = emptyList()): Boolean {
+    /** Bounding box in capture pixels, only requested after a local change settles. */
+    fun changedBox(other: ReadingProbe): RegionText? {
+        if (width != other.width || height != other.height) return null
+        var l = width
+        var r = -1
+        var t = height
+        var b = -1
+        for (k in samples.indices step stride()) {
+            if (abs(samples[k] - other.samples[k]) < 12 && !recolored(chroma[k], other.chroma[k])) continue
+            val y = k / COLS
+            if (y < height / 26 || y >= height - height / 26) continue
+            val px = x(k % COLS, width)
+            l = minOf(l, px)
+            r = maxOf(r, px)
+            t = minOf(t, y)
+            b = y
+        }
+        return if (r < l) null else RegionText("", l, t, r + 1, b + 1)
+    }
+
+    private fun stride() = when {
+        height < 800 -> 1
+        height < 1800 -> 5
+        else -> 7
+    }
+
+    fun differs(other: ReadingProbe, ignore: List<RegionText> = emptyList(),
+                wide: Boolean = false, inside: List<RegionText>? = null): Boolean {
         if (width != other.width || height != other.height) return true
         var changed = 0
         var firstRow = -1
+        var firstColumn = COLS
+        var lastColumn = 0
         // Coprime to COLS so narrow labels are not permanently between samples.
-        val stride = when {
-            height < 800 -> 1
-            height < 1800 -> 5
-            else -> 7
-        }
+        val stride = stride()
+        // Two distant animated icons can span the whole display. Require actual
+        // movement in separated bands as well as enough changed screen area.
+        val bands = if (wide) IntArray(12) else null
+        val sampleCount = samples.size / stride
+        val bandThreshold = maxOf(6, sampleCount / 600)
+        var firstBand = -1
+        var lastBand = -1
         for (k in samples.indices step stride) {
-            if (abs(samples[k] - other.samples[k]) < 12) continue
+            if (abs(samples[k] - other.samples[k]) < 12 && !recolored(chroma[k], other.chroma[k])) continue
             val j = k / COLS
             val px = x(k % COLS, width)
             val py = j
             if (py < height / 26 || py >= height - height / 26) continue
             if (ignore.any { px in it.left..it.right && py in it.top..it.bottom }) continue
+            if (inside != null && inside.none { px in it.left..it.right && py in it.top..it.bottom }) continue
             if (firstRow < 0) firstRow = j
-            // Reject isolated carets, timers and single-row changes.
-            if (++changed >= 32 && j - firstRow >= 3) return true
+            // Short edits may occupy only a few probe columns. A blinking caret
+            // or horizontal rule alone should never invalidate the whole page.
+            firstColumn = minOf(firstColumn, k % COLS)
+            lastColumn = maxOf(lastColumn, k % COLS)
+            changed++
+            if (bands != null) {
+                val band = j * bands.size / height
+                if (++bands[band] == bandThreshold) {
+                    if (firstBand < 0) firstBand = band
+                    lastBand = band
+                }
+                if (lastBand - firstBand >= 4 && changed >= sampleCount / 80 && lastColumn - firstColumn >= 2) return true
+            } else if (j - firstRow >= 3 && lastColumn - firstColumn >= 2 &&
+                (changed >= 32 || (changed >= 12 && j - firstRow >= 7))) return true
         }
         return false
+    }
+}
+
+/** During full-display projection, removing a label is itself a screen change.
+ * Keep labels in place while a local animation is moving. A stable edit still
+ * needs a fresh original frame, even when the compositor stops sending frames. */
+internal class CoverMotion(
+    private var baseline: ReadingProbe, private val masks: List<RegionText>, shownAt: Long
+) {
+    private val settleUntil = shownAt + 450
+    private var candidate: ReadingProbe? = null
+    private var since = 0L
+
+    /** Never blank the whole screen just to inspect a change outside existing translations. */
+    suspend fun shouldHide(frame: ReadingProbe?, now: Long,
+                           hasNewText: suspend (RegionText) -> Boolean): Boolean {
+        if (!refresh(frame, now)) return false
+        val stable = frame ?: candidate ?: return true
+        if (baseline.differs(stable, wide = true) || baseline.differs(stable, inside = masks)) return true
+        val box = baseline.changedBox(stable) ?: return true
+        if (hasNewText(box)) return true
+        baseline = stable
+        candidate = null
+        return false
+    }
+
+    fun uncovered(row: RegionText) = masks.none {
+        row.left < it.right && it.left < row.right && row.top < it.bottom && it.top < row.bottom
+    }
+
+    fun refresh(frame: ReadingProbe?, now: Long): Boolean {
+        if (frame != null) {
+            val ignore = if (now < settleUntil) masks else emptyList()
+            if (!baseline.differs(frame, ignore)) {
+                if (ignore.isNotEmpty()) baseline = frame
+                candidate = null
+                return false
+            }
+            if (baseline.differs(frame, ignore, wide = true)) return true
+            if (candidate?.differs(frame, ignore) != false) {
+                candidate = frame
+                since = now
+            }
+        }
+        return candidate != null && now - since >= 650
     }
 }
 
@@ -133,7 +252,7 @@ internal class ReadingMotion {
     fun ready(now: Long) = pending && now - changedAt >= 300
 
     fun movedOutside(frame: ReadingProbe?, masks: List<RegionText>) =
-        frame != null && reference?.differs(frame, masks) == true
+        frame != null && reference?.differs(frame, masks, wide = true) == true
 
     /** Compare visible frames against the rendered page, never against the original text. */
     fun published(rendered: ReadingProbe?): Boolean {

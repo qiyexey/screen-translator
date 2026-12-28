@@ -4,6 +4,11 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/action_memory"
+        android:title="@string/translation_memory"
+        app:showAsAction="ifRoom" />
+
+    <item
         android:id="@+id/action_export"
         android:icon="@drawable/ic_share"
         android:title="@string/history_action_export"

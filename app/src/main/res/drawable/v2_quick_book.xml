@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="@color/tool_lake" android:fillAlpha="0.115"
+        android:pathData="M17,0H31Q48,0 48,17V31Q48,48 31,48H17Q0,48 0,31V17Q0,0 17,0Z" />
+    <path android:fillColor="@color/tool_lake" android:fillAlpha="0.38"
+        android:pathData="M10,15Q16,13 24,16Q32,13 38,15V35Q32,34 24,37Q16,34 10,35Z" />
+    <path android:fillColor="?attr/colorSurfaceContainerLow"
+        android:pathData="M12,12Q18,11 24,15Q30,11 36,12V32Q30,31 24,35Q18,31 12,32Z" />
+    <path android:fillColor="@color/tool_lake" android:fillAlpha="0.77"
+        android:pathData="M12,12Q18,11 24,15V35Q18,31 12,32Z" />
+    <path android:strokeColor="@color/tool_lake" android:strokeWidth="1.8"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M12,12Q18,11 24,15Q30,11 36,12V32Q30,31 24,35Q18,31 12,32Z M24,15V34" />
+    <path android:strokeColor="@color/tool_lake" android:strokeWidth="1.55"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M27,20L32,18.5 M27,24L32,22.5 M27,28L30,27" />
+    <path android:fillColor="@color/tool_sun"
+        android:pathData="M16,11H20V20L18,18L16,19Z" />
+</vector>

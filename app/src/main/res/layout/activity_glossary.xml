@@ -60,6 +60,13 @@
             android:textSize="12sp" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSuggest"
+            style="@style/Widget.ScreenTranslator.Button.Text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/glossary_suggest" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSave"
             style="@style/Widget.ScreenTranslator.Button.Filled"
             android:layout_width="match_parent"

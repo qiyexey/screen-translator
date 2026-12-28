@@ -9,13 +9,17 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.EditorInfo
+import com.hunter.screentranslator.util.MemoryKey
+import com.hunter.screentranslator.util.TranslationMemory
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import com.hunter.screentranslator.App
 import com.hunter.screentranslator.R
 import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.util.Experience
@@ -45,6 +49,10 @@ internal class ReadingPanel(
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val rows = cover.pairs()
+    private val source = Experience.source(pkg)
+    private var editor: View? = null
+    val editing get() = editor != null
+    private val rechecking = mutableSetOf<String>()
     private val root = FrameLayout(ctx)
     private val body = column()
     private val scroll = ScrollView(ctx)
@@ -126,7 +134,7 @@ internal class ReadingPanel(
             com.hunter.screentranslator.service.ScreenReaderService.instance?.editDraft()
         }, "结束沉浸翻译" to { close(); stop() })
         if (rows.isEmpty()) body.addView(label("暂无译文，回到页面等翻译完成后再打开。", 14, muted))
-        else body.addView(label("当前画面 · 点一句可复制、朗读或重译", 13, accent))
+        else body.addView(label("当前画面 · 点一句可纠错、复制、朗读或重译", 13, accent))
         for ((line, value) in rows) {
             val block = column()
             val original = label(line.original, 14, muted)
@@ -141,16 +149,19 @@ internal class ReadingPanel(
                 tools.visibility = if (tools.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             }
             tools.actions("复制原文" to { copy(line.original) }, "复制译文" to { copy(translated.text.toString()) })
-            tools.actions("朗读译文" to {
+            tools.actions("纠错" to {
+                if (line.translationKey !in rechecking) correct(line, translated.text.toString())
+                else Toast.makeText(ctx, "正在重译，请稍候", Toast.LENGTH_SHORT).show()
+            }, "朗读译文" to {
                 speaking = true
                 Speaker.speak(ctx, translated.text.toString(), target)
             }, "重译本句" to {
-                if (translated.alpha == 1f) scope.launch {
+                if (rechecking.add(line.translationKey)) scope.launch {
                     translated.alpha = 0.5f
                     try {
                         val result = withContext(Dispatchers.IO) {
                             TranslatorFactory.reading(line.role, pkg, useCache = false)
-                                .translate(line.original, target, sourceLang = App.prefs.sourceLang).getOrThrow()
+                                .translate(line.original, target, sourceLang = source).getOrThrow()
                         }.trim()
                         check(result.isNotEmpty())
                         translated.text = result
@@ -160,12 +171,94 @@ internal class ReadingPanel(
                     } catch (_: Exception) {
                         Toast.makeText(ctx, "重译失败，已保留当前译文", Toast.LENGTH_SHORT).show()
                     } finally {
+                        rechecking.remove(line.translationKey)
                         translated.alpha = 1f
                     }
                 }
             })
             body.addView(block)
             body.addView(View(ctx).apply { setBackgroundColor(0xff354359.toInt()) }, -1, dp(1))
+        }
+    }
+
+    private fun dismissEditor() {
+        val view = editor ?: return
+        runCatching { ctx.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0) }
+        runCatching { wm.removeViewImmediate(view) }
+        editor = null
+    }
+
+    private fun correct(line: RegionCoverView.Line, current: String) {
+        if (editing) return
+        val key = MemoryKey(source, target, line.original.trim())
+        val saved = TranslationMemory.find(key.original, source, target)
+        val input = EditText(ctx).apply {
+            setText(current)
+            setTextColor(-1)
+            setHintTextColor(muted)
+            hint = "输入译文"
+            textSize = 17f
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = surface(0xff293748.toInt())
+            minLines = 2
+            maxLines = 5
+            setSingleLine(false)
+            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            setSelection(text.length)
+        }
+        fun applyChange(remember: Boolean) {
+            val value = input.text.toString().trim()
+            if (value.isEmpty() || value.length > 2000 || (remember && key.original.length > 2000)) {
+                input.error = "原文和译文需为 1 至 2000 个字符"
+                return
+            }
+            if (remember) {
+                TranslationMemory.save(key, value, null)
+                // A new key will be generated for the saved translation on resume.
+                rows.filter { it.first.original.trim() == key.original }.forEach { cache.remove(it.first.translationKey) }
+            } else cache[line.translationKey] = value
+            Toast.makeText(ctx, if (remember) "已记住译法" else "已应用到本次阅读", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+        val form = column().apply {
+            background = surface(0xff172130.toInt(), 22)
+            setPadding(dp(14), dp(10), dp(14), dp(14))
+            addView(label("修改译文", 18, accent))
+            addView(label(line.original, 14, muted).apply { maxLines = 4; ellipsize = android.text.TextUtils.TruncateAt.END })
+            addView(input)
+            val tip = if (saved != null) "已有记忆，保存将替换原译法。" else "记住后，相同原文和语言设置会复用这条译法。"
+            addView(label("「仅本次」只影响当前阅读中的相同上下文。$tip", 13, muted))
+            actions("取消" to { dismissEditor() }, "仅本次" to { applyChange(false) },
+                (if (saved == null) "记住译法" else "更新记忆") to { applyChange(true) })
+        }
+        val host = object : FrameLayout(ctx) {
+            override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                if (event.keyCode != android.view.KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+                if (event.action == android.view.KeyEvent.ACTION_UP) dismissEditor()
+                return true
+            }
+        }.apply {
+            setBackgroundColor(0x99000000.toInt())
+            isClickable = true
+            addView(ScrollView(ctx).apply { addView(form) },
+                FrameLayout.LayoutParams(minOf(dp(500), cover.width - dp(20)), -2, Gravity.CENTER))
+        }
+        val params = WindowManager.LayoutParams(-1, -1, type, WindowManager.LayoutParams.FLAG_SECURE,
+            PixelFormat.TRANSLUCENT).apply {
+            @Suppress("DEPRECATION")
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        try {
+            editor = host
+            wm.addView(host, params)
+            input.requestFocus()
+            input.post {
+                if (editor === host) ctx.getSystemService(InputMethodManager::class.java)?.showSoftInput(input, 0)
+            }
+        } catch (_: RuntimeException) {
+            dismissEditor()
+            Toast.makeText(ctx, "无法打开纠错窗口，已保留原译文", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -272,6 +365,7 @@ internal class ReadingPanel(
     }
 
     fun close() {
+        dismissEditor()
         scope.cancel()
         if (speaking) Speaker.stop()
         removeWindow()

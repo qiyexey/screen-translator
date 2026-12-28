@@ -51,7 +51,8 @@ class RegionCoverView(
         val source: SourceType? = null,
         val role: ReadingRole = ReadingRole.NORMAL,
         val translationKey: String = "",
-        val original: String = ""
+        val original: String = "",
+        val readingSize: Int? = null
     )
 
     val wmParams: WindowManager.LayoutParams = WindowManager.LayoutParams().apply {
@@ -173,6 +174,15 @@ class RegionCoverView(
 
     internal fun retainedLine(index: Int): Line? = if (chips.containsKey(index)) lines[index] else null
 
+    /** The measured label may use only part of the expansion space beside the source. */
+    internal fun visibleChipBounds(index: Int): Rect? {
+        val chip = chips[index] ?: return null
+        if (!chip.isShown || chip.width <= 0 || chip.height <= 0) return null
+        val pos = IntArray(2)
+        chip.getLocationOnScreen(pos)
+        return Rect(pos[0], pos[1], pos[0] + chip.width, pos[1] + chip.height)
+    }
+
     internal fun updateLines(updated: List<Line>) {
         check(updated.size == lines.size)
         lines = updated
@@ -220,7 +230,7 @@ class RegionCoverView(
         val box = Rect(line.box).apply { offset(-origin[0], -origin[1]) }
         if (!box.intersect(0, 0, width, height) || box.height() < dp(10) || box.width() < dp(10)) return
         val chip = TranslatedLabel(context, translated, line.ink, box.height(), line.centered, line.button,
-            line.fill, line.source, line.role, readingStyle, line.original)
+            line.fill, line.source, line.role, readingStyle, line.original, line.readingSize)
         chip.visibility = if (peeking) INVISIBLE else VISIBLE
         box.right += chip.extraWidth(minOf(line.extra, width - box.right), box.width())
         chip.fitPair(box.width(), box.height())

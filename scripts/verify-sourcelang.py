@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-v1.20.0 源语言贯通性静态校验。
+源语言与图片翻译静态校验。
 
-本机没有 JDK / Android SDK，改完编译不了。而"源语言"这条链路横跨
-接口签名 → 20 个实现 → 缓存键 → 17 个调用点 → 2 个下拉框，
-任何一处漏改都不是编译错误（因为参数有默认值），而是**运行时静默失效**：
-用户选了日语，某个引擎仍按自动识别走，译文错了却毫无提示。
-
-所以这里把"必须成套出现"的东西逐条对账。
+源语言参数有默认值。检查接口、引擎、缓存、调用点和界面，避免用户选定
+语言后，部分翻译路径仍然使用自动识别。
 
 退出码 0 = 全部通过。
 """
@@ -153,12 +149,15 @@ for name, pos, fn in impls:
         bad.append("%s::%s" % (name, fn))
 
 check(
-    "20 个 translate/translateImage 覆写全部带上 sourceLang",
+    "所有 translate/translateImage 覆写都带有 sourceLang",
     not bad,
     "漏改：" + ", ".join(bad),
 )
-print("       共发现 %d 个覆写（应为 20：14 个 translate + 6 个 translateImage）" % len(impls))
-check("覆写数量符合预期（20）", len(impls) == 20, "实际 %d 个" % len(impls))
+for fn, expected in (("translate", 15), ("translateImage", 6)):
+    found = sum(method == fn for _, _, method in impls)
+    check("%s 的实现数符合预期（%d）" % (fn, expected), found == expected, "实际 %d 个" % found)
+check("智能调度引擎已接入文字翻译",
+      any(name == "SmartTranslator.kt" and fn == "translate" for name, _, fn in impls))
 
 # ------------------------------------------------- 3. 缓存作用域已并入源语言
 caching = read("java/com/hunter/screentranslator/api/CachingTranslator.kt")
@@ -318,10 +317,10 @@ label = read("java/com/hunter/screentranslator/util/TranslatedLabel.kt")
 bounds = read("java/com/hunter/screentranslator/util/LabelBounds.kt")
 ink = read("java/com/hunter/screentranslator/util/OverlayInk.kt")
 check("译文覆盖原文框并按相邻文字限制可用空间",
-      "fun showChip(" in engine and "chip.fittedBox(" in engine and "LabelBounds(" in label
+      "fun showChip(" in engine and "label.fittedBox(source, w, h, lines.asSequence()" in engine and "LabelBounds(" in label
       and "maxOf(width, textWidth)" in bounds and "maxOf(height, rows * lineHeight)" in bounds)
 check("译文按原文采样配色并检查文字对比度",
-      "frame.inkAt(box)" in engine and "OverlayInk.sample(" in label
+      "frame.inkAt(box, matchSource = true)" in engine and "OverlayInk.sample(" in label
       and "setTextColor(ink.text)" in label and "MIN_CONTRAST" in ink)
 check("引擎提供点选判定（pickLineAt）",
       "fun pickLineAt(" in engine)
@@ -341,15 +340,18 @@ check("图片翻译的默认模式是「译文原位覆盖」",
       "MODE_OVERLAY = \"overlay\"" in img and "var mode = MODE_OVERLAY" in img)
 check("图片翻译保留框选模式（可切换）",
       "MODE_REGION = \"region\"" in img and "toggleMode()" in img)
-check("切换的两种模式都持久化（App.prefs.imageTranslateMode）",
+check("图片翻译保留原位覆盖、漫画和框选三种入口",
+      'MODE_COMIC = "comic"' in img and 'listOf(MODE_OVERLAY, MODE_COMIC, MODE_REGION)' in img)
+check("图片翻译模式可持久化（App.prefs.imageTranslateMode）",
       "App.prefs.imageTranslateMode = mode" in img and "App.prefs.imageTranslateMode" in img)
 
 prefs = read("java/com/hunter/screentranslator/util/Prefs.kt")
 check("Prefs.imageTranslateMode 已定义且默认 OVERLAY",
       'ImageTranslateMode.normalize(sp.getString(KEY_IMAGE_MODE, ImageTranslateMode.OVERLAY))' in prefs)
 check("KEY_IMAGE_MODE 常量已定义", 'KEY_IMAGE_MODE = "image_translate_mode"' in prefs)
-check("ImageTranslateMode.normalize 只认 region，其余回落 overlay",
-      'if (v == REGION) REGION else OVERLAY' in prefs)
+check("图片模式保留框选和漫画选项，其他值回落到原位覆盖",
+      re.search(r'object ImageTranslateMode\s*\{[^}]*?fun normalize\(v: String\?\): String = when \(v\)\s*'
+                r'\{\s*REGION, COMIC -> v\s+else -> OVERLAY\s*\}', prefs))
 
 # 图片页的贴片几何必须与引擎同源：它用的是自己那套 CENTER_CROP 换算，
 # 一旦改成 FIT_CENTER（min 缩放）贴片就会整体偏移一圈留白。

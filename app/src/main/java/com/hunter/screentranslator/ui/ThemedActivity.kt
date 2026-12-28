@@ -1,8 +1,11 @@
 package com.hunter.screentranslator.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -10,6 +13,8 @@ import android.widget.CheckedTextView
 import androidx.annotation.StringRes
 import androidx.annotation.StyleRes
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -19,13 +24,13 @@ import kotlin.math.roundToInt
 
 private const val PALETTE_KEY = "theme_palette"
 
-private enum class Palette(@StringRes val label: Int, @StyleRes val overlay: Int) {
-    JADE(R.string.theme_jade, R.style.PaletteJade),
-    OCEAN(R.string.theme_ocean, R.style.PaletteOcean),
-    IRIS(R.string.theme_iris, R.style.PaletteIris),
-    ROSE(R.string.theme_rose, R.style.PaletteRose),
-    AMBER(R.string.theme_amber, R.style.PaletteAmber),
-    SLATE(R.string.theme_slate, R.style.PaletteSlate);
+private enum class Palette(@StringRes val label: Int, @StringRes val title: Int, @StyleRes val overlay: Int) {
+    JADE(R.string.theme_jade, R.string.scene_ferry, R.style.PaletteJade),
+    OCEAN(R.string.theme_ocean, R.string.scene_lighthouse, R.style.PaletteOcean),
+    IRIS(R.string.theme_iris, R.string.scene_observatory, R.style.PaletteIris),
+    ROSE(R.string.theme_rose, R.string.scene_blossom, R.style.PaletteRose),
+    AMBER(R.string.theme_amber, R.string.scene_dunes, R.style.PaletteAmber),
+    SLATE(R.string.theme_slate, R.string.scene_alpine, R.style.PaletteSlate);
 
     companion object {
         fun current(): Palette {
@@ -63,9 +68,39 @@ abstract class ThemedActivity : AppCompatActivity() {
         }
     }
 
+    protected fun themeScene() = sceneFor(this)
+
+    private fun sceneFor(owner: android.content.Context): android.graphics.drawable.Drawable {
+        val value = android.util.TypedValue()
+        check(owner.theme.resolveAttribute(R.attr.heroScene, value, true))
+        return requireNotNull(AppCompatResources.getDrawable(owner, value.resourceId))
+    }
+
     protected fun showPalettePicker() {
         val dialog = MaterialAlertDialogBuilder(this)
         val density = resources.displayMetrics.density
+        val previews = Palette.entries.associateWith { option ->
+            val owner = ContextThemeWrapper(this, option.overlay)
+            val attrs = owner.obtainStyledAttributes(intArrayOf(R.attr.heroStart, R.attr.heroMiddle, R.attr.heroEnd))
+            val colors = try {
+                IntArray(3) { attrs.getColor(it, 0) }
+            } finally {
+                attrs.recycle()
+            }
+            val w = (80 * density).roundToInt()
+            val h = (46 * density).roundToInt()
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
+                setBounds(0, 0, w, h)
+                draw(canvas)
+            }
+            sceneFor(owner).apply {
+                setBounds(w - h * 2, -h / 5, w, h)
+                draw(canvas)
+            }
+            RoundedBitmapDrawableFactory.create(resources, bitmap).apply { cornerRadius = 10 * density }
+        }
         val adapter = object : BaseAdapter() {
             override fun getCount() = Palette.entries.size
             override fun getItem(position: Int) = Palette.entries[position]
@@ -75,20 +110,18 @@ abstract class ThemedActivity : AppCompatActivity() {
                     R.layout.palette_option, parent, false
                 ) as CheckedTextView
                 val option = getItem(position)
-                val attrs = obtainStyledAttributes(option.overlay, intArrayOf(
-                    R.attr.heroEnd, R.attr.heroMiddle, R.attr.heroStart
-                ))
-                val colors = try {
-                    IntArray(3) { attrs.getColor(2 - it, 0) }
-                } finally {
-                    attrs.recycle()
+                val preview = previews.getValue(option)
+                if (parent.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                    row.setCompoundDrawablesWithIntrinsicBounds(null, null, preview, null)
+                } else {
+                    row.setCompoundDrawablesWithIntrinsicBounds(preview, null, null, null)
                 }
-                val sample = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
-                    cornerRadius = 10 * density
-                    setSize((64 * density).roundToInt(), (32 * density).roundToInt())
+                val label = getString(option.label)
+                val caption = getString(option.title)
+                row.text = android.text.SpannableString(label + "\n" + caption).apply {
+                    setSpan(android.text.style.RelativeSizeSpan(0.8f), label.length + 1, length,
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-                row.setCompoundDrawablesRelativeWithIntrinsicBounds(sample, null, null, null)
-                row.setText(option.label)
                 return row
             }
         }

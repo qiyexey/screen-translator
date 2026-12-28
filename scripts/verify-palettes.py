@@ -24,6 +24,12 @@ def items(style):
 
 heroes = {s.attrib["name"]: items(s)
           for s in ET.parse(RES / "values/hero_colors.xml").findall("style")}
+scenes = [hero["heroScene"] for hero in heroes.values()]
+if len(set(scenes)) != len(heroes):
+    raise ValueError("Each palette needs a distinct header illustration")
+for scene in scenes:
+    if not scene.startswith("@drawable/") or not (RES / (scene[1:] + ".xml")).is_file():
+        raise ValueError(f"Missing header illustration: {scene}")
 for name, hero in heroes.items():
     for stop in ("heroStart", "heroMiddle", "heroEnd"):
         check(name, hero[stop], hero["heroAccent"])

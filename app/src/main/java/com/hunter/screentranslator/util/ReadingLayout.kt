@@ -25,12 +25,14 @@ internal fun retainedRows(old: List<RegionText>, next: List<RegionText>, moving:
 }
 
 /** Estimates from foreground runs in an accessibility rectangle, in physical pixels. */
-data class SourceType(val size: Int, val bold: Boolean, val spacing: Float, val inset: Int) {
+data class SourceType(val size: Int, val bold: Boolean, val spacing: Float, val inset: Int,
+                      val weight: Int = if (bold) 700 else 400, val centered: Boolean = false) {
     companion object {
         internal fun measure(width: Int, height: Int, ink: OverlayInk, row: (Int) -> IntArray): SourceType? {
             if (width < 16 || height < 10 || width > 4096 || height > 1600 || ink.start != ink.end) return null
             val bands = mutableListOf<IntRange>()
             val strokes = IntArray(65)
+            val columns = IntArray(width)
             var start = -1
             var last = -1
             var left = width
@@ -49,6 +51,7 @@ data class SourceType(val size: Int, val bold: Boolean, val spacing: Float, val 
                     if (distance(pixels[x], ink.text) < limit) {
                         if (x < first) first = x
                         end = x
+                        columns[x]++
                         count++
                         run++
                     } else if (run > 0) {
@@ -56,8 +59,13 @@ data class SourceType(val size: Int, val bold: Boolean, val spacing: Float, val 
                         run = 0
                     }
                 }
+                if (run in 1 until strokes.size) strokes[run]++
                 if (count < 3 || count * 5 > width * 4) continue
-                if (start < 0 || y - last > 3) {
+                // Two empty rows can be a full line gap in downscaled body text.
+                // Keep bridging gaps inside isolated glyphs and taller headlines.
+                val compactBreak = y - last == 3 && last - start + 1 in 10..24 &&
+                    height - y >= 8 && right - left >= height * 2 && width >= height * 3
+                if (start < 0 || y - last > 3 || compactBreak) {
                     if (start >= 0 && last - start >= 5) bands.add(start..last)
                     start = y
                 }
@@ -77,7 +85,29 @@ data class SourceType(val size: Int, val bold: Boolean, val spacing: Float, val 
             val median = strokes.sum() / 2
             val stroke = strokes.indices.firstOrNull { total += strokes[it]; total > median } ?: 0
             val inset = if (left in (size / 3)..(width / 4)) left else 0
-            return SourceType(size, median >= 6 && stroke > glyph * 0.155f, spacing, inset)
+            val weight = when {
+                median < 6 -> 400
+                stroke > glyph * 0.155f -> 700
+                stroke > glyph * 0.115f -> 500
+                stroke > 0 && stroke < glyph * 0.065f -> 300
+                else -> 400
+            }
+            // A few pixels on a rounded corner can be much farther out than the text.
+            // Compare the inner 94% of stroke mass instead of the outermost two pixels.
+            fun margin(indices: IntProgression): Int {
+                var trim = columns.sum() * 3 / 100
+                for ((distance, x) in indices.withIndex()) {
+                    trim -= columns[x]
+                    if (trim < 0) return distance
+                }
+                return 0
+            }
+            val centered = bands.size == 1 && run {
+                val a = margin(columns.indices)
+                val b = margin(columns.lastIndex downTo 0)
+                minOf(a, b) >= maxOf(glyph / 2, width / 13) && abs(a - b) <= minOf(glyph, width / 14)
+            }
+            return SourceType(size, weight == 700, spacing, inset, weight, centered)
         }
     }
 }

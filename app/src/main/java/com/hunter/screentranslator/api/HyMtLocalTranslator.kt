@@ -63,7 +63,7 @@ private const val MAX_CHARS_PER_REQUEST = 700
  * 总量上限。超过就**明确报错**而不是硬跑：本机 CPU 上 3779 字要 89 秒、
  * 7559 字要 126 秒，界面只有一句"正在翻译…"，用户只会以为卡死。
  */
-private const val MAX_TOTAL_CHARS = 3000
+internal const val MAX_TOTAL_CHARS = 3000
 
 class HyMtLocalTranslator(private val quant: HyMtQuant) : Translator {
 

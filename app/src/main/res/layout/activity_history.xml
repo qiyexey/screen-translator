@@ -45,6 +45,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:hint="@string/history_search_hint"
+            app:boxBackgroundColor="?attr/colorSurfaceContainerLow"
             app:boxCornerRadiusBottomEnd="24dp"
             app:boxCornerRadiusBottomStart="24dp"
             app:boxCornerRadiusTopEnd="24dp"
@@ -111,7 +112,9 @@
             android:drawablePadding="16dp"
             android:gravity="center"
             android:lineSpacingExtra="3dp"
-            android:paddingHorizontal="40dp"
+            android:layout_marginHorizontal="24dp"
+            android:padding="22dp"
+            android:background="@drawable/bg_v2_sheet"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:visibility="gone" />
     </FrameLayout>

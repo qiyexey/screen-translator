@@ -36,7 +36,13 @@ object OcrEngine {
     private const val TAG = "ScreenTranslator"
 
     /** 一行识别结果：文本 + 在原图中的位置（供排版还原/框选使用） */
-    data class Line(val text: String, val box: Rect)
+    data class Line(val text: String, val box: Rect, val bubble: Bubble? = null)
+
+    /** Comic typesetting may use verified blank space beyond the original lettering. */
+    data class Bubble(
+        val inkBounds: Rect, val glyphSize: Int, val vertical: Boolean, val bold: Boolean,
+        val strokes: List<Rect> = emptyList(), val paper: Int? = null
+    )
 
     // 识别器是重量级对象（持有 native 模型），进程内共用一个，勿每次新建。
     private val chineseRecognizer by lazy {
@@ -92,7 +98,8 @@ object OcrEngine {
         bitmap: Bitmap,
         sourceLang: String,
         autoDefault: Script = Script.JAPANESE,
-        throwOnFailure: Boolean = false
+        throwOnFailure: Boolean = false,
+        splitColumns: Boolean = false
     ): List<Line> {
         val fallback = if (sourceLang == "auto") Script.entries.getOrNull(Experience.script - 1) ?: autoDefault
             else autoDefault
@@ -102,7 +109,7 @@ object OcrEngine {
             Script.KOREAN -> koreanRecognizer
             Script.LATIN -> latinRecognizer
         }
-        return process(client, bitmap, throwOnFailure)
+        return process(client, bitmap, throwOnFailure, splitColumns)
     }
 
     /** Game mode only uses text, so scaled coordinates never leave this method. */
@@ -199,11 +206,11 @@ object OcrEngine {
     }
 
     /** Overlapping portrait tiles retain small print. Only the middle seam needs deduplication. */
-    suspend fun recognizeReading(frame: Bitmap, source: String): List<Line> {
+    suspend fun recognizeReading(frame: Bitmap, source: String, splitColumns: Boolean = false): List<Line> {
         val h = frame.height
         val w = frame.width
         if (h < 1800 || h < w * 1.35f) {
-            return refineSmallText(frame, source, recognizeFor(frame, source, Script.CHINESE, true))
+            return refineSmallText(frame, source, recognizeFor(frame, source, Script.CHINESE, true, splitColumns))
         }
         val split = h / 2
         val pad = h / 16
@@ -211,7 +218,7 @@ object OcrEngine {
         for (top in listOf(0, split - pad)) {
             val tile = Bitmap.createBitmap(frame, 0, top, w, if (top == 0) split + pad else h - top)
             val rows = try {
-                recognizeFor(tile, source, Script.CHINESE, true)
+                recognizeFor(tile, source, Script.CHINESE, true, splitColumns)
             } finally {
                 tile.recycle()
             }
@@ -227,6 +234,46 @@ object OcrEngine {
             }
         }
         return refineSmallText(frame, source, lines)
+    }
+
+    private fun Rect.region(text: String) = RegionText(text, left, top, right, bottom)
+
+    /** Only PDF pages need a pixel-accurate mask. Keep live screen OCR on its fast path. */
+    internal suspend fun recognizePdf(frame: Bitmap, source: String): List<Line> =
+        alignPdf(frame, recognizeReading(frame, source, splitColumns = true))
+
+    internal fun alignPdf(frame: Bitmap, rows: List<Line>): List<Line> {
+        val clipped = rows.mapNotNull { line ->
+            val box = Rect(line.box)
+            if (line.text.isBlank() || !box.intersect(0, 0, frame.width, frame.height)) null
+            else Line(line.text.trim(), box)
+        }
+        return clipped.map { line ->
+            val box = line.box
+            if (box.height() !in 6..300 || box.width() < box.height() / 2) return@map line
+            val margin = (box.height() / 3).coerceIn(3, 32)
+            val area = Rect(box).apply { inset(-margin, -margin) }
+            if (!area.intersect(0, 0, frame.width, frame.height)) return@map line
+            // Bound the search by the midpoint of each gutter. Never pull in a neighbouring cell.
+            for (other in clipped) {
+                val b = other.box
+                if (b === box || !Rect.intersects(area, b)) continue
+                if (b.left < box.right && b.right > box.left) {
+                    if (b.bottom <= box.top) area.top = maxOf(area.top, (b.bottom + box.top + 1) / 2)
+                    if (b.top >= box.bottom) area.bottom = minOf(area.bottom, (b.top + box.bottom) / 2)
+                }
+                if (b.top < box.bottom && b.bottom > box.top) {
+                    if (b.right <= box.left) area.left = maxOf(area.left, (b.right + box.left + 1) / 2)
+                    if (b.left >= box.right) area.right = minOf(area.right, (b.left + box.right) / 2)
+                }
+            }
+            val ink = frame.inkAt(area)
+            if (ink.start != ink.end) return@map line
+            val pixels = IntArray(area.width() * area.height())
+            frame.getPixels(pixels, 0, area.width(), area.left, area.top, area.width(), area.height())
+            val snap = PdfLayout.snap(box.region(line.text), area.region(""), pixels, ink.start)
+            Line(line.text, Rect(snap.left, snap.top, snap.right, snap.bottom))
+        }
     }
 
     /** Re-read a bounded sheet of small mixed-script labels with additional context. */
@@ -287,7 +334,8 @@ object OcrEngine {
     private suspend fun process(
         client: TextRecognizer,
         bitmap: Bitmap,
-        throwOnFailure: Boolean
+        throwOnFailure: Boolean,
+        splitColumns: Boolean
     ): List<Line> =
         suspendCancellableCoroutine { cont ->
             val image = runCatching { InputImage.fromBitmap(bitmap, 0) }.getOrNull()
@@ -303,7 +351,15 @@ object OcrEngine {
                         for (line in block.lines) {
                             val box = line.boundingBox ?: continue
                             val t = line.text
-                            if (t.isNotBlank()) lines.add(Line(t, box))
+                            if (t.isBlank()) continue
+                            if (splitColumns && line.elements.size > 1) {
+                                val words = line.elements.mapNotNull { word ->
+                                    word.boundingBox?.let { it.region(word.text) }
+                                }
+                                for (part in PdfLayout.columns(box.region(t), words)) {
+                                    lines.add(Line(part.text, Rect(part.left, part.top, part.right, part.bottom)))
+                                }
+                            } else lines.add(Line(t, box))
                         }
                     }
                     if (cont.isActive) cont.resume(lines)

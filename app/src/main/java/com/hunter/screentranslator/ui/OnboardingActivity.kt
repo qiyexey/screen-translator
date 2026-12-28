@@ -51,6 +51,7 @@ class OnboardingActivity : BaseActivity() {
     private lateinit var scroll: ScrollView
     private lateinit var tvTitle: TextView
     private lateinit var tvBody: TextView
+    private lateinit var overview: LinearLayout
     private lateinit var tvStatus: TextView
     private lateinit var btnAction: MaterialButton
     private lateinit var btnPrev: MaterialButton
@@ -62,9 +63,15 @@ class OnboardingActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         steps = buildSteps()
+        index = (savedInstanceState?.getInt("step") ?: 0).coerceIn(steps.indices)
         setContentView(buildUi())
         EdgeToEdge.install(this)
         render()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("step", index)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -79,7 +86,7 @@ class OnboardingActivity : BaseActivity() {
         Step(
             icon = R.mipmap.ic_launcher,
             title = getString(R.string.welcome_app),
-            body = "在外文页面上直接阅读译文，原来的按钮仍然可以点，页面也能照常滚动。\n\n长按悬浮球进入沉浸翻译。阅读、聊天回复和双语字幕都能在翻译中心设置。\n\n只想翻译文字、图片或语音？可以跳过设置，稍后再开启跨应用功能。"
+            body = getString(R.string.welcome_overview)
         ),
         Step(
             icon = R.drawable.ic_shield,
@@ -139,10 +146,11 @@ class OnboardingActivity : BaseActivity() {
         illustration.setImageResource(s.icon)
         val large = s.icon == R.mipmap.ic_launcher
         illustration.imageTintList = if (large) null else android.content.res.ColorStateList.valueOf(themeColor(R.attr.heroAccent))
-        val inset = dp(if (large) 16 else 40)
-        illustration.setPadding(inset, inset, inset, inset)
+        val inset = dp(if (large) 37 else 45)
+        illustration.setPadding(dp(24), inset, dp(24), inset)
         tvTitle.text = s.title
         tvBody.text = s.body
+        overview.visibility = if (index == 0) View.VISIBLE else View.GONE
         if (s.actionLabel != null && s.onAction != null) {
             btnAction.visibility = View.VISIBLE
             btnAction.text = s.actionLabel
@@ -151,8 +159,10 @@ class OnboardingActivity : BaseActivity() {
             btnAction.visibility = View.GONE
         }
         btnPrev.isEnabled = index > 0
-        btnPrev.alpha = if (index > 0) 1f else 0.4f
-        btnNext.text = if (index == steps.size - 1) "开始使用" else "下一步 ›"
+        btnPrev.visibility = if (index > 0) View.VISIBLE else View.GONE
+        btnNext.text = if (index == steps.size - 1) "开始使用" else "下一步"
+        btnNext.setIconResource(if (index == 0) R.drawable.ic_forward else 0)
+        btnNext.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_END
         renderStatus()
     }
 
@@ -165,14 +175,14 @@ class OnboardingActivity : BaseActivity() {
             Status.ACCESSIBILITY -> {
                 val on = isAccessibilityEnabled()
                 tvStatus.visibility = View.VISIBLE
-                tvStatus.text = if (on) "✅ 无障碍服务已开启" else "❌ 尚未开启"
+                tvStatus.text = if (on) "无障碍服务已开启" else "尚未开启"
                 tvStatus.setTextColor(if (on) ok else bad)
                 if (on) App.prefs.accessibilityEverOn = true
             }
             Status.OVERLAY -> {
                 val on = Settings.canDrawOverlays(this)
                 tvStatus.visibility = View.VISIBLE
-                tvStatus.text = if (on) "✅ 悬浮窗权限已授权" else "❌ 尚未授权"
+                tvStatus.text = if (on) "悬浮窗权限已授权" else "尚未授权"
                 tvStatus.setTextColor(if (on) ok else bad)
             }
             Status.BATTERY -> {
@@ -180,7 +190,7 @@ class OnboardingActivity : BaseActivity() {
                 val on = pm.isIgnoringBatteryOptimizations(packageName)
                 tvStatus.visibility = View.VISIBLE
                 tvStatus.text =
-                    if (on) "✅ 已忽略电池优化" else "⚠️ 未设置（可选，但强烈建议）"
+                    if (on) "已忽略电池优化" else "尚未设置，可跳过"
                 tvStatus.setTextColor(if (on) ok else warn)
             }
             Status.ENGINE_KEY -> {
@@ -188,10 +198,10 @@ class OnboardingActivity : BaseActivity() {
                 val filled = anyEngineKeyFilled()
                 tvStatus.visibility = View.VISIBLE
                 tvStatus.text = when {
-                    filled -> "✅ 已配置「${engine.displayName}」"
+                    filled -> "已配置「${engine.displayName}」"
                     engine == TranslationEngine.HYMT_LOCAL ->
-                        "❌ 本地模型还没下载（设置 → 翻译引擎 → 腾讯 Hy-MT）"
-                    else -> "❌ 还不能翻译：${(App.prefs.readiness(engine) as? EngineReadiness.NotReady)?.reason ?: "还没配置"}"
+                        "本地模型还没下载（设置 → 翻译引擎 → 腾讯 Hy-MT）"
+                    else -> "暂时无法翻译，${(App.prefs.readiness(engine) as? EngineReadiness.NotReady)?.reason ?: "还没配置"}"
                 }
                 tvStatus.setTextColor(if (filled) ok else bad)
             }
@@ -264,6 +274,7 @@ class OnboardingActivity : BaseActivity() {
             ).apply { topMargin = dp(22) }
             radius = dp(26).toFloat()
             cardElevation = 0f
+            strokeWidth = 0
             setCardBackgroundColor(themeColor(com.google.android.material.R.attr.colorSurfaceContainerLow))
         }
 
@@ -277,10 +288,20 @@ class OnboardingActivity : BaseActivity() {
             setPadding(dp(18), dp(18), dp(18), dp(18))
         }
 
-        illustration = android.widget.ImageView(this).apply {
+        val scene = android.widget.FrameLayout(this).apply {
             setBackgroundResource(R.drawable.bg_live_feature)
+            clipToOutline = true
         }
-        inner.addView(illustration, LinearLayout.LayoutParams(-1, dp(156)))
+        scene.addView(com.google.android.material.imageview.ShapeableImageView(this).apply {
+            shapeAppearanceModel = shapeAppearanceModel.withCornerSize(dp(28).toFloat())
+            scaleType = android.widget.ImageView.ScaleType.FIT_END
+            setImageDrawable(themeScene())
+        }, -1, -1)
+        illustration = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+        }
+        scene.addView(illustration, android.widget.FrameLayout.LayoutParams(dp(124), -1, Gravity.START))
+        inner.addView(scene, LinearLayout.LayoutParams(-1, dp(152)))
 
         tvTitle = TextView(this).apply {
             textSize = 24f
@@ -297,13 +318,51 @@ class OnboardingActivity : BaseActivity() {
             setPadding(0, dp(12), 0, 0)
         }
         inner.addView(tvBody)
+        overview = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        fun feature(icon: Int, heading: Int, detail: Int) {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(10))
+            }
+            row.addView(android.widget.ImageView(this).apply {
+                setImageResource(icon)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, dp(42), dp(42))
+            val words = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPaddingRelative(dp(12), 0, 0, 0)
+            }
+            words.addView(TextView(this).apply {
+                setText(heading)
+                textSize = 16f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface))
+            })
+            words.addView(TextView(this).apply {
+                setText(detail)
+                textSize = 14f
+                setPadding(0, dp(3), 0, 0)
+                setLineSpacing(dp(2).toFloat(), 1f)
+                setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+            })
+            row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+            overview.addView(row)
+        }
+        feature(R.drawable.v2_quick_book, R.string.welcome_read, R.string.welcome_read_note)
+        feature(R.drawable.v2_quick_talk, R.string.welcome_talk, R.string.welcome_talk_note)
+        feature(R.drawable.v2_quick_image, R.string.welcome_start, R.string.welcome_start_note)
+        inner.addView(overview)
 
         tvStatus = TextView(this).apply {
-            textSize = 13f
-            setPadding(0, dp(14), 0, 0)
+            textSize = 14f
+            setBackgroundResource(R.drawable.bg_v2_tool)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             visibility = View.GONE
         }
-        inner.addView(tvStatus)
+        inner.addView(tvStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
 
         btnAction = MaterialButton(this).apply {
             textSize = 14f
@@ -332,16 +391,12 @@ class OnboardingActivity : BaseActivity() {
             textSize = 13f
             setOnClickListener { complete() }
         }
-        bar.addView(btnSkip)
-
-        bar.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-        })
+        bar.addView(btnSkip, LinearLayout.LayoutParams(0, -2, 0.8f))
 
         btnPrev = MaterialButton(this).apply {
             backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
             setTextColor(themeColor(androidx.appcompat.R.attr.colorPrimary))
-            text = "‹ 上一步"
+            text = "上一步"
             textSize = 13f
             setOnClickListener {
                 if (index > 0) {
@@ -350,14 +405,18 @@ class OnboardingActivity : BaseActivity() {
                 }
             }
         }
-        bar.addView(btnPrev)
+        bar.addView(btnPrev, LinearLayout.LayoutParams(0, -2, 1f))
 
         btnNext = MaterialButton(this).apply {
             textSize = 13f
             setOnClickListener { goNext() }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1.2f).apply { marginStart = dp(4) }
+        }
+        listOf(btnSkip, btnPrev, btnNext).forEach {
+            it.minWidth = 0
+            it.minHeight = dp(48)
+            it.textSize = 14f
+            it.setPadding(dp(4), dp(8), dp(4), dp(8))
         }
         bar.addView(btnNext)
 

@@ -50,7 +50,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:textColor="?attr/colorPrimary"
-                    android:textSize="14sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <com.google.android.material.button.MaterialButton
@@ -60,10 +60,14 @@
                     android:layout_height="wrap_content"
                     android:minHeight="48dp"
                     android:text="@string/ui_paste"
-                    app:icon="@drawable/ic_edit"
+                    app:icon="@drawable/ic_paste"
                     app:iconPadding="5dp"
                     app:iconSize="16dp" />
             </LinearLayout>
+            <View
+                android:layout_width="match_parent" android:layout_height="1dp"
+                android:layout_marginHorizontal="16dp" android:layout_below="@id/sourceHeading"
+                android:background="@drawable/tool_divider" android:importantForAccessibility="no" />
             <androidx.appcompat.widget.AppCompatEditText
                 android:id="@+id/etInput"
                 android:layout_width="match_parent"
@@ -71,7 +75,7 @@
                 android:layout_below="@id/sourceHeading"
                 android:layout_above="@+id/tvInputCount"
                 android:paddingHorizontal="16dp"
-                android:paddingTop="4dp"
+                android:paddingTop="12dp"
                 android:paddingBottom="8dp"
                 android:background="@null"
                 android:gravity="top|start"
@@ -119,7 +123,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:textColor="?attr/colorPrimary"
-                    android:textSize="14sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <com.google.android.material.button.MaterialButton
@@ -133,6 +137,10 @@
                     app:iconPadding="5dp"
                     app:iconSize="16dp" />
             </LinearLayout>
+            <View
+                android:layout_width="match_parent" android:layout_height="1dp"
+                android:layout_marginHorizontal="16dp" android:layout_below="@id/targetHeading"
+                android:background="@drawable/tool_divider" android:importantForAccessibility="no" />
             <ProgressBar
                 android:id="@+id/translationProgress"
                 android:layout_below="@id/targetHeading"
@@ -155,7 +163,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="16dp"
-                    android:paddingTop="4dp"
+                    android:paddingTop="12dp"
                     android:paddingBottom="16dp"
                     android:textIsSelectable="true"
                     android:accessibilityLiveRegion="polite"

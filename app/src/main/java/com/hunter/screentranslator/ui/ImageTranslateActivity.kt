@@ -3,7 +3,7 @@ package com.hunter.screentranslator.ui
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import com.hunter.screentranslator.util.decodeOcrPhoto
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.net.Uri
@@ -32,6 +32,8 @@ import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.util.EdgeToEdge
 import com.hunter.screentranslator.util.LineOverlayEngine
 import com.hunter.screentranslator.util.OcrEngine
+import com.hunter.screentranslator.util.positionBubbles
+import com.hunter.screentranslator.util.ComicOcr
 import com.hunter.screentranslator.util.HistoryStore
 import com.hunter.screentranslator.util.PeekLineLayer
 import com.hunter.screentranslator.util.Speaker
@@ -72,7 +74,7 @@ import java.io.ByteArrayOutputStream
  *   - **按住屏幕** → 所有贴片隐藏、露出原文，松手恢复；
  *   - v1.29.2 去掉了「全文翻译」按钮：选图即自动逐行贴合，它是重复的。
  *
- * 两种模式（[MODE_OVERLAY] / [MODE_REGION]）用顶部开关切换，选择记忆到偏好里：
+ * 三种模式（原位覆盖、漫画、框选）用顶部开关切换，选择记忆到偏好里：
  *
  *   - **原位覆盖**（默认）：上面那套；
  *   - **框选翻译**：v1.8.0 的原始交互，拖框 → 只翻框内 → 结果在下方文本框。
@@ -89,6 +91,7 @@ import java.io.ByteArrayOutputStream
 class ImageTranslateActivity : ThemedActivity() {
 
     private lateinit var ivShot: ImageView
+    private lateinit var emptyImage: View
     private lateinit var lineLayer: LineLayer
     private lateinit var overlayHost: FrameLayout
     private lateinit var tvStatus: TextView
@@ -105,6 +108,8 @@ class ImageTranslateActivity : ThemedActivity() {
 
     /** 当前呈现模式：[MODE_OVERLAY] 原位覆盖 / [MODE_REGION] 框选 */
     private var mode = MODE_OVERLAY
+    private val inlineMode get() = mode != MODE_REGION
+    private var imageVersion = 0
 
     /**
      * 逐行 OCR → 译文贴回原位的那套逻辑（与拍照翻译共用同一份实现）。
@@ -139,14 +144,13 @@ class ImageTranslateActivity : ThemedActivity() {
 
     /** 相册选图与分享进来的图片共用（v1.29.0 抽出来） */
     private fun loadImageUri(uri: Uri) {
+        val version = ++imageVersion
         tvStatus.text = getString(R.string.image_translate_t14)
         lifecycleScope.launch {
             val bmp = withContext(Dispatchers.IO) {
-                // 相册原图可能很大（几千万像素），直接全尺寸解码既慢又可能 OOM；
-                // 先读尺寸、按需降采样到长边 [MAX_PICK_SIDE]，识别质量几乎无损
-                // 但内存占用降一个数量级。
-                decodeSampled(this@ImageTranslateActivity, uri, MAX_PICK_SIDE)
+                decodeOcrPhoto(this@ImageTranslateActivity, uri)
             }
+            if (version != imageVersion) { bmp?.recycle(); return@launch }
             if (bmp == null) {
                 tvStatus.text = getString(R.string.image_translate_t15)
                 return@launch
@@ -154,7 +158,7 @@ class ImageTranslateActivity : ThemedActivity() {
             showBitmap(bmp)
             tvStatus.text = getString(R.string.image_translate_t02)
             // v1.25.0：选完图直接开始逐行贴合，不需要用户再点一次
-            if (mode == MODE_OVERLAY) autoTranslateOverlay()
+            if (inlineMode) autoTranslateOverlay()
         }
     }
 
@@ -184,11 +188,14 @@ class ImageTranslateActivity : ThemedActivity() {
             }
 
             override fun onBusy(busy: Boolean) {
+                btnMode.isEnabled = !busy
                 btnPickGallery.isEnabled = !busy
             }
 
             override fun onBatchDone(okCount: Int, total: Int, failed: Int) {
-                tvStatus.text = getString(R.string.image_overlay_done, okCount, total,
+                tvStatus.text = if (mode == MODE_COMIC) {
+                    "已翻译 $okCount/$total 处对白 · 点译文看全文或修改，按住看原图"
+                } else getString(R.string.image_overlay_done, okCount, total,
                     if (failed > 0) getString(R.string.image_translate_t19, failed) else "")
                 recordHistory(okCount)
             }
@@ -250,9 +257,10 @@ class ImageTranslateActivity : ThemedActivity() {
 
         // ---- 模式切换（v1.25.0）----
         btnMode = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            textSize = 13f
-            minHeight = dp(48)
+            textSize = 15f
+            minHeight = dp(52)
             icon = ContextCompat.getDrawable(this@ImageTranslateActivity, R.drawable.ic_translate)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
             iconSize = dp(18)
             iconPadding = dp(8)
             setOnClickListener { toggleMode() }
@@ -293,7 +301,44 @@ class ImageTranslateActivity : ThemedActivity() {
         shotWrap.addView(ivShot, FrameLayout.LayoutParams(-1, -1))
         shotWrap.addView(overlayHost, FrameLayout.LayoutParams(-1, -1))
         shotWrap.addView(lineLayer, FrameLayout.LayoutParams(-1, -1))
+        emptyImage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.bg_v2_sheet)
+            foreground = ContextCompat.getDrawable(this@ImageTranslateActivity, R.drawable.tool_feedback)
+            isFocusable = true
+            setOnClickListener { if (btnPickGallery.isEnabled) btnPickGallery.performClick() }
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.v2_quick_image)
+            }, dp(72), dp(72))
+            addView(TextView(context).apply {
+                setText(R.string.image_open_prompt)
+                gravity = Gravity.CENTER
+                setTextColor(themeColor(androidx.appcompat.R.attr.colorPrimary))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                textSize = 18f
+                setPadding(dp(12), dp(16), dp(12), dp(6))
+            })
+            addView(TextView(context).apply {
+                setText(R.string.image_share_prompt)
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(dp(12), 0, dp(12), 0)
+                setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+            })
+        }
+        shotWrap.addView(emptyImage, FrameLayout.LayoutParams(-1, -1))
         root.addView(shotWrap)
+        // Status and progress can resize the picture. Remap translated bubbles after layout.
+        shotWrap.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) {
+                shotWrap.post {
+                    if (inlineMode && !ovEngine.peekActive) {
+                        ovEngine.translations.forEach { (i, text) -> ovEngine.showChip(i, text) }
+                    }
+                }
+            }
+        }
 
         progress = ProgressBar(this).apply {
             visibility = View.GONE
@@ -339,6 +384,7 @@ class ImageTranslateActivity : ThemedActivity() {
             text = getString(R.string.image_translate_btn_gallery)
             minHeight = dp(48)
             icon = ContextCompat.getDrawable(this@ImageTranslateActivity, R.drawable.ic_image)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
             iconSize = dp(18)
             iconPadding = dp(6)
             setOnClickListener {
@@ -353,6 +399,7 @@ class ImageTranslateActivity : ThemedActivity() {
             text = getString(R.string.image_translate_btn_speak)
             minHeight = dp(48)
             icon = ContextCompat.getDrawable(this@ImageTranslateActivity, R.drawable.ic_volume)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
             iconSize = dp(18)
             iconPadding = dp(6)
             isEnabled = false
@@ -377,11 +424,15 @@ class ImageTranslateActivity : ThemedActivity() {
     // ==================== 模式切换 ====================
 
     private fun applyMode() {
-        btnMode.text = if (mode == MODE_OVERLAY)
-            getString(R.string.image_translate_mode_overlay)
-        else
-            getString(R.string.image_translate_mode_region)
-        val overlay = mode == MODE_OVERLAY
+        val comic = mode == MODE_COMIC
+        ovEngine.comic = comic
+        ivShot.scaleType = if (comic) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        btnMode.text = getString(R.string.image_mode_selector, when (mode) {
+            MODE_COMIC -> "漫画翻译"
+            MODE_REGION -> getString(R.string.image_translate_mode_region)
+            else -> getString(R.string.image_translate_mode_overlay)
+        })
+        val overlay = inlineMode
         // 框选遮罩只在框选模式下工作：原位覆盖模式里点一下是"翻这一行"，
         // 拖动不应该画出一个选框来（那会让人以为还能框选）。
         lineLayer.onTapEnabled = overlay
@@ -389,7 +440,19 @@ class ImageTranslateActivity : ThemedActivity() {
     }
 
     private fun toggleMode() {
-        mode = if (mode == MODE_OVERLAY) MODE_REGION else MODE_OVERLAY
+        if (translating) return toast(getString(R.string.image_translate_t08))
+        val modes = listOf(MODE_OVERLAY, MODE_COMIC, MODE_REGION)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("图片翻译模式")
+            .setSingleChoiceItems(arrayOf("原位覆盖", "漫画翻译 · 整页与竖排对白", "框选翻译"),
+                modes.indexOf(mode)) { dialog, i ->
+                dialog.dismiss()
+                if (mode != modes[i]) changeMode(modes[i])
+            }.show()
+    }
+
+    private fun changeMode(value: String) {
+        mode = value
         App.prefs.imageTranslateMode = mode
         ovEngine.clearChips()
         ovEngine.setFrame(null)
@@ -399,16 +462,14 @@ class ImageTranslateActivity : ThemedActivity() {
         tvSource.visibility = View.GONE
         btnSpeak.isEnabled = false
         applyMode()
-        tvStatus.text = if (mode == MODE_OVERLAY)
-            getString(R.string.image_translate_t25)
-        else
-            getString(R.string.image_translate_t02)
+        tvStatus.text = when (mode) {
+            MODE_COMIC -> "选择单页漫画，自动排列对白。日文竖排建议将源语言设为日语。"
+            MODE_REGION -> getString(R.string.image_translate_t02)
+            else -> getString(R.string.image_translate_t25)
+        }
         // 已经选好图了就按新模式立刻重来一遍，省得用户再点一次
         screenshot?.let {
-            if (mode == MODE_OVERLAY) {
-                ovEngine.setFrame(it)
-                autoTranslateOverlay()
-            }
+            if (inlineMode) autoTranslateOverlay()
         }
     }
 
@@ -420,11 +481,12 @@ class ImageTranslateActivity : ThemedActivity() {
      */
     private fun showBitmap(bmp: Bitmap) {
         screenshot = bmp
+        emptyImage.visibility = View.GONE
         ivShot.setImageBitmap(bmp)
         tvResult.text = ""
         tvSource.visibility = View.GONE
         btnSpeak.isEnabled = false
-        if (mode == MODE_OVERLAY) {
+        if (inlineMode) {
             ovEngine.clearChips()
             lineLayer.resetPeek()
             lineLayer.invalidate()
@@ -452,8 +514,17 @@ class ImageTranslateActivity : ThemedActivity() {
         progress.visibility = View.VISIBLE
         tvStatus.text = getString(R.string.image_translate_t16)
 
+        val comic = mode == MODE_COMIC
+        btnMode.isEnabled = false
+        btnPickGallery.isEnabled = false
         lifecycleScope.launch {
-            val scanned = withContext(Dispatchers.Default) { OcrEngine.recognizeFor(frame, App.prefs.sourceLang, OcrEngine.Script.CHINESE) }
+            val scanned = withContext(Dispatchers.Default) {
+                if (comic) positionBubbles(frame, ComicOcr.read(frame, App.prefs.sourceLang))
+                else OcrEngine.recognizeFor(frame, App.prefs.sourceLang, OcrEngine.Script.CHINESE)
+            }
+            if (ovEngine.frame !== frame) return@launch
+            btnMode.isEnabled = true
+            btnPickGallery.isEnabled = true
             ovEngine.setLines(scanned)
             progress.visibility = View.GONE
             lineLayer.invalidate()
@@ -482,7 +553,7 @@ class ImageTranslateActivity : ThemedActivity() {
             HistoryStore.add(
                 source = src,
                 translated = dst,
-                mode = "🖼 图片(贴原文)",
+                mode = if (mode == MODE_COMIC) "漫画翻译" else "🖼 图片(贴原文)",
                 targetLang = App.prefs.targetLang,
                 engine = App.prefs.engine
             )
@@ -615,7 +686,7 @@ class ImageTranslateActivity : ThemedActivity() {
 
     override fun onDestroy() {
         ovEngine.setFrame(null)
-        screenshot?.recycle()
+        // A local OCR task may still be reading this frame when the activity closes.
         screenshot = null
         super.onDestroy()
     }
@@ -689,21 +760,40 @@ class ImageTranslateActivity : ThemedActivity() {
 
         /** 有没有"原文"可看 —— 只在本页处于原位覆盖模式且有帧图时才成立 */
         override fun hasFrame(): Boolean =
-            mode == MODE_OVERLAY && ovEngine.frame != null
+            inlineMode && ovEngine.frame != null
 
         override fun onPeekStart() = ovEngine.setPeek(true)
 
         override fun onPeekEnd() = ovEngine.setPeek(false)
 
         override fun onTap(x: Float, y: Float) {
-            if (mode != MODE_OVERLAY || !onTapEnabled) return
+            if (!inlineMode || !onTapEnabled || ovEngine.busy) return
             val hit = ovEngine.pickLineAt(x, y)
             if (hit == null) {
                 toast(getString(R.string.image_translate_t30))
                 return
             }
             ovEngine.translations[hit]?.let { done ->
-                toast("这一行已是：$done")
+                if (mode == MODE_COMIC) {
+                    val original = ovEngine.lines[hit].text
+                    val frame = ovEngine.frame
+                    com.google.android.material.dialog.MaterialAlertDialogBuilder(this@ImageTranslateActivity)
+                        .setTitle("漫画对白")
+                        .setMessage("$original\n\n$done")
+                        .setPositiveButton("修改并记住") { _, _ ->
+                            MemoryDialogs(this@ImageTranslateActivity).dialogue(original, done) { key, value ->
+                                if (frame === ovEngine.frame && key.from == App.prefs.sourceLang &&
+                                    key.to == App.prefs.targetLang && key.original == original.trim()) {
+                                    ovEngine.lines.forEachIndexed { i, line ->
+                                        if (line.text.trim() == key.original) {
+                                            ovEngine.translations[i] = value
+                                            ovEngine.showChip(i, value)
+                                        }
+                                    }
+                                }
+                            }
+                        }.setNegativeButton("关闭", null).show()
+                } else toast("这一行已是：$done")
                 return
             }
             ovEngine.translateLines(listOf(hit), single = true, scope = lifecycleScope)
@@ -718,7 +808,7 @@ class ImageTranslateActivity : ThemedActivity() {
         // ---- 框选实现 ----
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            val overlayMode = mode == MODE_OVERLAY
+            val overlayMode = inlineMode
             // 原位覆盖模式：把触摸整个交给基类（轻点翻行 + 按住看原文）
             if (overlayMode) return super.onTouchEvent(event)
 
@@ -766,7 +856,7 @@ class ImageTranslateActivity : ThemedActivity() {
             bmpW = b.width
             bmpH = b.height
 
-            if (mode == MODE_OVERLAY) {
+            if (inlineMode) {
                 // 未译行的细框 + 正在翻译的高亮框（与拍照翻译同一套绘制）
                 ovEngine.drawPendingLines(canvas, ovEngine.peekActive)
                 return
@@ -792,52 +882,8 @@ class ImageTranslateActivity : ThemedActivity() {
 
         /** 框选：拖框 → 只翻框内 → 结果在下方文本框（v1.8.0 原始交互） */
         const val MODE_REGION = "region"
+        const val MODE_COMIC = "comic"
 
-        /**
-         * 相册图片解码后的长边上限（像素）。
-         *
-         * v1.25.0：相册里的原图动辄 4000×3000 以上（一张 1200 万像素的
-         * ARGB_8888 位图约 48MB），直接解码既慢又极易 OOM。
-         *
-         * 取 1600 是因为翻译只需要"文字可辨认"：识别引擎对超过这个尺寸的
-         * 图片不会再提升准确率，而内存占用能降一个数量级（1600 长边约 4~8MB）。
-         * 同时 1600 也远高于屏幕截图的典型宽度（本机 1256），
-         * 不会出现"相册图比截图糊"的反差。
-         */
-        private const val MAX_PICK_SIDE = 1600
-
-        /**
-         * 按需降采样解码一个相册 Uri（v1.25.0）。
-         *
-         * 标准两遍解码：
-         *   1. 先只读尺寸（`inJustDecodeBounds = true`），不分配像素内存；
-         *   2. 按目标长边算 [BitmapFactory.Options.inSampleSize]（只能是 2 的幂），
-         *      再真正解码。
-         *
-         * 任何一步失败都返回 null，由调用方提示用户 —— 相册 Uri 可能指向
-         * 已删除/无权限的文件，这里不抛异常，避免把整个页面带崩。
-         */
-        private fun decodeSampled(ctx: Context, uri: Uri, maxSide: Int): Bitmap? = runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            ctx.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                null
-            } else {
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= maxSide ||
-                    bounds.outHeight / (sample * 2) >= maxSide
-                ) {
-                    sample *= 2
-                }
-
-                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                ctx.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, opts)
-                }
-            }
-        }.getOrNull()
     }
 
     /** 从当前主题解析 M3 语义色（这样代码构建的界面也能跟随明暗主题） */

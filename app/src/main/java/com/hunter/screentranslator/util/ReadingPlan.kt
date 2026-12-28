@@ -5,11 +5,12 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 
 enum class ReadingRole {
-    NORMAL, HEADING, BODY, BUTTON, MESSAGE;
+    NORMAL, HEADING, BODY, BUTTON, MESSAGE, STORY;
 
     internal val hint: String get() = when (this) {
         NORMAL -> ""
         HEADING -> "用自然、简明的标题措辞，保留专有名词。"
+        STORY -> "按叙事段落翻译，保留人称、时态、对白语气与引号，保持人物译名和指代一致，不添加情节。"
         BODY -> "结合相邻行判断词义、指代和语气，保持人名与术语一致。"
         BUTTON -> "用简短常用的界面操作词，保留操作意图，避免添加句号。"
         MESSAGE -> "按对话顺序理解上下文，保持说话人的口吻与称呼，勿代替对方回答。"
@@ -20,15 +21,18 @@ internal class ReadingPlan private constructor(
     private val rows: List<RegionText>,
     val roles: List<ReadingRole>,
     private val blocks: List<List<Int>>,
-    private val scope: String
+    private val scope: String, private val pinned: List<String?>
 ) {
     companion object {
+        private val quoted = Regex("""[「『“"]..+?[」』”"]""")
+        private val narrative = Regex("""(?i)\b(?:said|whispered|replied|murmured|shouted|asked)\b|と言った|と答えた|つぶやいた|と尋ねた|说道|答道|低声说""")
         fun create(
             rows: List<RegionText>, width: Int, sizes: List<Int?>,
             buttons: Set<RegionText>, headings: Set<RegionText>, chat: Boolean,
-            smart: Boolean, context: Boolean, scope: String
+            smart: Boolean, context: Boolean, scope: String, memory: (String) -> String? = { null }
         ): ReadingPlan {
             require(rows.size == sizes.size)
+            val pinned = rows.map { memory(it.text) }
             val measured = sizes.filterNotNull().sorted()
             val normal = measured.getOrNull((measured.size - 1) / 2)
             // A left/right/left exchange is a useful visual hint on OCR pages without app metadata.
@@ -74,7 +78,7 @@ internal class ReadingPlan private constructor(
                 val last = blocks.lastOrNull()
                 val row = rows[i]
                 val prev = last?.lastOrNull()?.let(rows::get)
-                val join = if (!context || last == null || prev == null || last.size >= 8 ||
+                val join = if (pinned[i] != null || pinned.getOrNull(i - 1) != null || !context || last == null || prev == null || last.size >= 8 ||
                     last.sumOf { rows[it].text.length + 1 } + row.text.length > 800) false else {
                     val gap = row.top - prev.bottom
                     val em = sizes[i] ?: minOf(row.bottom - row.top, prev.bottom - prev.top, width / 20)
@@ -90,7 +94,17 @@ internal class ReadingPlan private constructor(
                 }
                 if (join && last != null) last.add(i) else blocks.add(mutableListOf(i))
             }
-            return ReadingPlan(rows, roles, blocks, scope)
+            val resolved = roles.toMutableList()
+            if (context && !chat) {
+                for (block in blocks) {
+                    if (block.any { roles[it] != ReadingRole.BODY }) continue
+                    val text = block.joinToString(" ") { rows[it].text }
+                    if (text.length >= 45 && quoted.containsMatchIn(text) && narrative.containsMatchIn(text)) {
+                        block.forEach { resolved[it] = ReadingRole.STORY }
+                    }
+                }
+            }
+            return ReadingPlan(rows, resolved, blocks, scope, pinned)
         }
     }
 
@@ -99,7 +113,7 @@ internal class ReadingPlan private constructor(
         for (block in blocks) {
             val text = block.joinToString("\n") { rows[it].text }
             val prefix = "$scope|${roles[block.first()]}|${roles[block.last()]}|"
-            for ((position, i) in block.withIndex()) keys[i] = "$prefix$position|$text"
+            for ((position, i) in block.withIndex()) keys[i] = "$prefix$position|${pinned[i].orEmpty().length}:${pinned[i].orEmpty()}|$text"
         }
     }
 
@@ -117,7 +131,13 @@ internal class ReadingPlan private constructor(
         for (block in blocks) {
             coroutineContext.ensureActive()
             if (block.size == 1) {
-                if (block.first() in needed) singles.add(block.first())
+                val i = block.first()
+                if (i in needed) {
+                    // A correction made for this session can override a saved translation.
+                    val fixed = cache[keys[i]] ?: pinned[i]
+                    if (fixed == null) singles.add(i)
+                    else if (fixed != rows[i].text) paint(i, fixed)
+                }
                 continue
             }
             val pending = block.filter { i ->

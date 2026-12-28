@@ -111,7 +111,7 @@ class CenterActivity : BaseActivity() {
         b.local.setOnClickListener { models() }
         b.route.setOnClickListener {
             choose(R.string.v2_route, routes) {
-                if (it == 2 && (!HyMtDeviceSupport.isSupported ||
+                if (it in 2..4 && (!HyMtDeviceSupport.isSupported ||
                         App.prefs.readiness(TranslationEngine.HYMT_LOCAL) !is EngineReadiness.Ready)) {
                     toast(getString(R.string.v2_choose_local))
                     models()
@@ -233,6 +233,11 @@ class CenterActivity : BaseActivity() {
         b.reply.text = summary(R.string.v2_reply, LANG_DISPLAY[config.reply] ?: config.reply)
         b.tone.text = summary(R.string.v2_tone, tones[config.store.getInt("tone", 0)])
         b.route.text = summary(R.string.v2_route, routes[config.routing])
+        b.routeDesc.setText(when (config.routing) {
+            3 -> R.string.route_balanced_info
+            4 -> R.string.route_economy_info
+            else -> R.string.v2_route_desc
+        })
         b.speech.text = summary(R.string.v2_speech, getString(if (config.deviceSpeech) R.string.v2_speech_on else R.string.v2_speech_off))
         b.ocr.text = summary(R.string.v2_ocr, scripts[config.script])
         b.models.text = getString(R.string.v2_models, HyMtModelStore.readyQuants().size, HyMtModelStore.usedBytes() / 1048576.0)

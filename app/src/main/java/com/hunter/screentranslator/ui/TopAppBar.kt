@@ -2,7 +2,9 @@ package com.hunter.screentranslator.ui
 
 import android.app.Activity
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import androidx.appcompat.widget.Toolbar
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
 import com.google.android.material.appbar.MaterialToolbar
@@ -20,12 +22,13 @@ import com.hunter.screentranslator.R
  * 写成扩展函数而非放进 [BaseActivity]：图片翻译直接继承 AppCompatActivity，
  * 且自带同名的 dp()/themeColor()，改继承会引入签名冲突。
  */
-fun Activity.withTopAppBar(title: CharSequence, content: View): View {
+fun Activity.withTopAppBar(title: CharSequence, content: View, action: View? = null, showBackground: Boolean = false): View {
     val bar = MaterialToolbar(this, null, androidx.appcompat.R.attr.toolbarStyle).apply {
         this.title = title
         navigationIcon = ContextCompat.getDrawable(this@withTopAppBar, R.drawable.ic_arrow_back)
         navigationContentDescription = getString(R.string.common_btn_back_content_description)
         setNavigationOnClickListener { finish() }
+        if (action != null) addView(action, Toolbar.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
     }
     val divider = MaterialDivider(this).apply {
         dividerColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant)
@@ -38,7 +41,7 @@ fun Activity.withTopAppBar(title: CharSequence, content: View): View {
     }
     return LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface))
+        if (!showBackground) setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface))
         addView(bar, LinearLayout.LayoutParams(-1, barHeight))
         addView(divider, LinearLayout.LayoutParams(-1, (resources.displayMetrics.density).toInt().coerceAtLeast(1)))
         addView(content, LinearLayout.LayoutParams(-1, 0, 1f))

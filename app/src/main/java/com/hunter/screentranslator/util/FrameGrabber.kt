@@ -142,10 +142,10 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
     }
 
     @Synchronized
-    internal fun pollReading(): ReadingProbe? {
+    internal fun pollReading(area: ReadingArea?): ReadingProbe? {
         val full = acquireFull() ?: return null
         val column = IntArray(frameHeight)
-        return ReadingProbe.columns(frameWidth, frameHeight) { x ->
+        return ReadingProbe.columns(frameWidth, frameHeight, area) { x ->
             full.getPixels(column, 0, 1, x, 0, 1, frameHeight)
             column
         }

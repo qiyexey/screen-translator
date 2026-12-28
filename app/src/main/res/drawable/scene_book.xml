@@ -1,0 +1,33 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="112dp" android:height="84dp" android:viewportWidth="112" android:viewportHeight="84">
+    <path android:fillColor="?attr/heroAccent" android:fillAlpha="0.1"
+        android:pathData="M25,42a36,36 0,1 1 72,0a36,36 0,1 1 -72,0" />
+    <path android:fillColor="?attr/heroAccent" android:fillAlpha="0.09"
+        android:pathData="M33,42a28,28 0,1 1 56,0a28,28 0,1 1 -56,0" />
+    <path android:fillColor="#FFDA93" android:fillAlpha="0.96"
+        android:pathData="M69,20a10,10 0,1 1 20,0a10,10 0,1 1 -20,0" />
+    <path android:fillColor="?attr/heroAccent" android:fillAlpha="0.42"
+        android:pathData="M12,60 Q24,42 34,41 L43,37 L55,44 L68,35 L73,35 L90,24 L99,28 L103,57Z" />
+    <path android:fillColor="?attr/heroStart" android:fillAlpha="0.45"
+        android:pathData="M3,71Q42,66 108,70Q78,77 3,71Z" />
+    <path android:fillColor="?attr/heroAccent"
+        android:pathData="M11,29L55,35L99,29V66Q76,64 55,73Q38,64 11,66Z" />
+    <path android:fillColor="?attr/heroMiddle"
+        android:pathData="M14,27L55,35L96,27V63Q77,60 55,70Q34,60 14,63Z" />
+    <path android:fillColor="#FCFFFA"
+        android:pathData="M18,24Q39,24 55,36Q73,24 92,24V60Q72,59 55,68Q39,58 18,60Z" />
+    <path android:fillColor="?attr/heroAccent" android:fillAlpha="0.55"
+        android:pathData="M18,24Q39,24 55,36V68Q38,58 18,60Z" />
+    <path android:fillColor="?attr/heroMiddle" android:fillAlpha="0.12"
+        android:pathData="M47,31L55,36V68L47,63Z" />
+    <path android:strokeColor="?attr/heroMiddle" android:strokeWidth="1.8"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M26,36Q36,36 46,42 M26,43Q35,43 46,49 M26,50Q33,50 40,53 M64,42Q73,36 85,36 M64,49Q73,43 85,43 M64,56Q71,51 78,51" />
+    <path android:fillColor="#E38450"
+        android:pathData="M75,26L82,24V43L78,40L75,45Z" />
+    <path android:fillColor="#FFDA93"
+        android:pathData="M29,7Q30,15 37,16Q30,17 29,25Q28,17 21,16Q28,15 29,7 M103,37L104,41L108,42L104,43L103,47L102,43L98,42L102,41Z" />
+    <path android:strokeColor="#FFDA93" android:strokeWidth="1.5"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M47,19q4,-1 6,2q2,-6 7,-6 M41,25q3,-1 5,1q2,-3 4,-3" />
+</vector>

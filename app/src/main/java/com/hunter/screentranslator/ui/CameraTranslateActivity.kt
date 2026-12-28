@@ -72,8 +72,7 @@ import kotlinx.coroutines.withContext
  * - `ImageProxy.toBitmap()` **不会**应用 `rotationDegrees`
  *   （`ImageUtil.createBitmapFromImageProxy` 只做 YUV/JPEG/RGBA 格式转换）。
  *   不手动旋转的话，竖屏拍出来是横的，OCR 会整片失效——见 [bitmapFrom]。
- * - **拍照后立刻冻结画面**（[freezeFrame] 把相机帧画到 [ivFrame]）：预览是活的，
- *   若继续显示实时取景，贴在原位的译文会随着手的抖动一直跑，根本没法读。
+ * - 拍照后由 [freezeFrame] 把相机帧画到 [ivFrame]，译文与照片使用同一套坐标。
  * - 坐标换算：[frameTransform] 用的是与 `PreviewView` 相同的 `FILL_CENTER` 规则
  *   （取 `max` 缩放 + 居中裁切），这样"位图坐标 ↔ 屏幕坐标"与用户在取景框里看到的一致。
  * - **先缩再冻**（[processCapture]）：冻结帧要常驻到用户重拍，所以只保留最长边
@@ -93,8 +92,8 @@ class CameraTranslateActivity : ThemedActivity() {
         // [com.hunter.screentranslator.util.LineOverlayEngine]（图片翻译也用同一份）。
         // 留在这里只会变成"改了引擎的参数但拍照翻译没跟上"的隐患。
 
-        /** 取景态提示：三个手势一次说清 */
-        const val HINT_LIVE = "点一行字就地翻译 · 按快门译整屏 · 按住屏幕看原文"
+        /** 手动拍摄提示 */
+        const val HINT_CAPTURE = "点文字拍下并翻译该行 · 按快门翻译整张照片"
     }
 
     private lateinit var root: FrameLayout
@@ -289,7 +288,7 @@ class CameraTranslateActivity : ThemedActivity() {
             provider.bindToLifecycle(
                 this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture
             )
-            setStatus(HINT_LIVE)
+            setStatus(HINT_CAPTURE)
         }.onFailure { e ->
             Log.e(TAG, "相机启动失败: $e")
             tvHint.text = getString(R.string.camera_start_error, e.message)
@@ -304,7 +303,7 @@ class CameraTranslateActivity : ThemedActivity() {
             toast(getString(R.string.camera_translate_t06))
             return
         }
-        if (busy) {
+        if (busy || wholeBusy || !btnShutter.isEnabled) {
             toast(getString(R.string.camera_translate_t03))
             return
         }
@@ -382,6 +381,11 @@ class CameraTranslateActivity : ThemedActivity() {
 
     /** 回到取景状态（重新拍/换一处翻译） */
     private fun retake() {
+        // A pending capture or local recognition still owns its bitmap.
+        if (wholeBusy || !btnShutter.isEnabled && !busy) {
+            toast(getString(R.string.camera_translate_t03))
+            return
+        }
         ivFrame.setImageBitmap(null)
         ivFrame.visibility = View.GONE
         frozen?.let { runCatching { it.recycle() } }
@@ -391,7 +395,7 @@ class CameraTranslateActivity : ThemedActivity() {
         resultCard.visibility = View.GONE
         btnWhole.isEnabled = false
         progress.visibility = View.GONE
-        setStatus(HINT_LIVE)
+        setStatus(HINT_CAPTURE)
     }
 
     // ==================== OCR + 逐行翻译 ====================
@@ -414,8 +418,10 @@ class CameraTranslateActivity : ThemedActivity() {
                 // v1.29.0：按源语言挑识别模型；「自动」沿用此前的中文模型
                 OcrEngine.recognizeFor(frame, App.prefs.sourceLang, OcrEngine.Script.CHINESE)
             }
+            if (frozen !== frame) return@launch
             ovEngine.setLines(scanned)
             progress.visibility = View.GONE
+            btnShutter.isEnabled = true
             btnWhole.isEnabled = scanned.isNotEmpty()
             lineLayer.invalidate()
 
@@ -455,7 +461,7 @@ class CameraTranslateActivity : ThemedActivity() {
             toast(getString(R.string.camera_translate_t08))
             return
         }
-        if (busy) {
+        if (busy || wholeBusy || !btnShutter.isEnabled) {
             toast(getString(R.string.camera_translate_t04))
             return
         }
@@ -498,7 +504,7 @@ class CameraTranslateActivity : ThemedActivity() {
 
     /** 点选：取景时点 = 拍下这一点并只翻那一处；冻结后再点 = 就近翻译那一行 */
     private fun onFrameTap(x: Float, y: Float) {
-        if (busy) {
+        if (busy || wholeBusy || !btnShutter.isEnabled) {
             toast(getString(R.string.camera_translate_t04))
             return
         }

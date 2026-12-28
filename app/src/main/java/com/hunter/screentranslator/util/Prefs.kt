@@ -925,7 +925,11 @@ object ImageTranslateMode {
     /** 拖框选区域，只翻框内，结果在下方文本框（v1.8.0 原始交互） */
     const val REGION = "region"
 
-    fun normalize(v: String?): String = if (v == REGION) REGION else OVERLAY
+    const val COMIC = "comic"
+    fun normalize(v: String?): String = when (v) {
+        REGION, COMIC -> v
+        else -> OVERLAY
+    }
 }
 
 /**

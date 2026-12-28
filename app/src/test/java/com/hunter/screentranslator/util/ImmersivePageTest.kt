@@ -46,6 +46,66 @@ class ImmersivePageTest {
         assertTrue(select(parent, line("中文")).isEmpty())
     }
 
+    @Test fun japaneseArticleWithInlineHanLinkSurvivesLanguageFilter() {
+        val link = RegionText("救急隊", 468, 305, 538, 328)
+        val parts = listOf(
+            RegionText("病院などへの移動が間に合わず、自宅や救急車内などで出産する「施設外分娩（ぶんべん）」で", 12, 270, 570, 328),
+            link,
+            RegionText("が対応したケースが、２０２４年の１年間に全国で６５１件あった。", 12, 305, 570, 396)
+        )
+        fun selected(rows: List<RegionText>) = ImmersivePage.select(rows, 582, 1280, "zh", true)
+        assertTrue(selected(parts).isEmpty())
+        val body = RegionText(parts.joinToString("") { it.text }, 12, 270, 570, 396)
+        assertEquals(body, ImmersivePage.paragraph(null, parts, 582, 1280))
+        assertTrue(selected(listOf(body, link)).isEmpty())
+        assertEquals(body, ImmersivePage.paragraph(body, listOf(link), 582, 1280))
+        assertEquals(listOf(body), selected(listOf(body)))
+    }
+
+    @Test fun paragraphKeepsIndependentControlsAndClippedRowsSeparate() {
+        val body = RegionText("調査は新生児医療を専門とする水戸赤十字病院の医師が全国の消防本部を対象に実施。", 0, 0, 290, 110)
+        val link = line("水戸赤十字病院", 20)
+        assertNull(ImmersivePage.paragraph(body, listOf(line("続きを読む")), 300, 500))
+        assertNull(ImmersivePage.paragraph(body.copy(top = -50), listOf(link), 300, 500))
+        assertNull(ImmersivePage.paragraph(null, listOf(body, line("次の記事", 116)), 300, 500))
+        assertNull(ImmersivePage.paragraph(null, listOf(link, body), 300, 500))
+    }
+
+    @Test fun articleBodyAndPhotoLinkInOneBrowserContainer() {
+        val parts = listOf(
+            RegionText("病院などへの移動が間に合わず".padEnd(44, 'あ'), 20, 761, 1234, 901),
+            RegionText("救急隊", 1005, 839, 1163, 901),
+            RegionText("が対応したケースが".padEnd(138, 'い'), 20, 839, 1213, 1356)
+        )
+        val photo = RegionText("【写真】搬送中の状態を確認する", 20, 1446, 1187, 1583)
+        val breaks = listOf(RegionText("\n", 1130, 1294, 1130, 1356),
+            RegionText("\n", 20, 1368, 20, 1431))
+        val body = RegionText(parts.joinToString("") { it.text }, 20, 761, 1234, 1356)
+        for (rows in listOf(parts + photo, parts + breaks + photo)) {
+            assertNull(ImmersivePage.paragraph(null, rows, 1256, 2760))
+            assertEquals(listOf(photo), ImmersivePage.select(rows, 1256, 2760, "zh", true))
+            val grouped = ImmersivePage.paragraphRuns(rows, 1256, 2760, { false }, { true })!!
+            assertEquals(listOf(body, photo), ImmersivePage.select(grouped, 1256, 2760, "zh", true))
+            assertNull(ImmersivePage.paragraphRuns(rows, 1256, 2760, { it == parts[1] }, { true }))
+            assertNull(ImmersivePage.paragraphRuns(rows, 1256, 2760, { false }, { it != body }))
+        }
+    }
+
+    @Test fun browserArtworkDoesNotBecomeAnOpaqueTranslation() {
+        assertTrue(ImmersivePage.isImageNode("android.widget.Image"))
+        assertTrue(ImmersivePage.isImageNode("android.widget.ImageView"))
+        assertTrue(ImmersivePage.isImageNode("android.widget.ImageButton"))
+        assertFalse(ImmersivePage.isImageNode("android.widget.TextView"))
+        assertFalse(ImmersivePage.isImageNode("android.widget.Button"))
+        val card = RegionText("group_4", 130, 1172, 449, 1663)
+        val banner = RegionText("story_1042", 47, 1853, 422, 2053)
+        val images = listOf(card, banner)
+        assertTrue(ImmersivePage.coversArtwork(card.copy(top = 1160), images))
+        assertTrue(ImmersivePage.coversArtwork(banner, images))
+        assertFalse(ImmersivePage.coversArtwork(RegionText("サマー", 182, 1550, 394, 1618), images))
+        assertFalse(ImmersivePage.coversArtwork(RegionText("Story 1", 47, 2070, 422, 2140), images))
+    }
+
     @Test fun enforcePageBudget() {
         val many = (0..100).map { line("Item $it", it * 30) }
         assertEquals(64, ImmersivePage.select(many, 300, 5000, "zh", true).size)

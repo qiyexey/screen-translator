@@ -28,6 +28,8 @@ import com.hunter.screentranslator.util.GamePace
 import com.hunter.screentranslator.api.HyMtRuntime
 import com.hunter.screentranslator.api.TranslationEngine
 import com.hunter.screentranslator.util.GameMemory
+import com.hunter.screentranslator.util.GameScene
+import com.hunter.screentranslator.util.TranslationMemory
 import com.hunter.screentranslator.util.Experience
 import com.hunter.screentranslator.util.GameStrokes
 import com.hunter.screentranslator.util.GameTranslationQueue
@@ -157,6 +159,7 @@ class LiveTranslateService : Service() {
 
     private val gameGate = Mutex()
     private val gameMemory = GameMemory()
+    private var dialogueOwner: String? = null
     private val rememberDialogue get() = App.prefs.gameMemory && Experience.contextual
     private var gameQueue: GameTranslationQueue? = null
 
@@ -165,14 +168,17 @@ class LiveTranslateService : Service() {
             if (!isRequestCurrent(epoch)) throw CancellationException()
             val target = App.prefs.targetLang
             val source = App.prefs.sourceLang
-            val history = if (rememberDialogue) gameMemory.history(text, SystemClock.elapsedRealtime()) else emptyList()
+            val scene = GameScene.detect(text)
+            val contextual = rememberDialogue && scene.usesDialogue
+            val history = if (contextual) gameMemory.history(text, SystemClock.elapsedRealtime()) else emptyList()
             val cache = App.prefs.cacheEnabled
-            val hit = if (cache) gameMemory.cached(text, history) else null
+            val hit = TranslationMemory.find(text, source, target)
+                ?: if (cache) gameMemory.cached(text, history) else null
             if (hit != null) Result.success(hit) else {
                 requestCount++
                 notifyState()
                 val response = withContext(Dispatchers.IO) {
-                    TranslatorFactory.game(history).translate(text, target, sourceLang = source)
+                    TranslatorFactory.game(history, scene).translate(text, target, sourceLang = source)
                 }
                 if (cache && isRequestCurrent(epoch)) response.getOrNull()?.let { gameMemory.remember(text, history, it) }
                 response
@@ -185,9 +191,11 @@ class LiveTranslateService : Service() {
                     scheduleRetry()
                 } else {
                     retry.reset()
-                    val shown = if (rememberDialogue) gameMemory.accept(
-                        text, out, SystemClock.elapsedRealtime(), App.prefs.glossaryEntries()
-                    ) else out
+                    val scene = GameScene.detect(text)
+                    val fixed = TranslationMemory.find(text, App.prefs.sourceLang, App.prefs.targetLang)
+                    val shown = if (fixed != null) fixed else if (rememberDialogue && scene.usesDialogue) {
+                        gameMemory.accept(text, out, SystemClock.elapsedRealtime(), App.prefs.glossaryEntries())
+                    } else out
                     overlay?.showResult(shown)
                     if (App.prefs.ttsAutoSpeak) runCatching { Speaker.speakContent(this, text, shown) }
                     notifyState()
@@ -898,9 +906,9 @@ class LiveTranslateService : Service() {
             if (confirmed == null) candidateLook = look
             val lines = confirmed ?: dialogue.observe(raw, SystemClock.elapsedRealtime(), queue.current)
                 ?: return Attempt.WAITING
+            if (lines.isNotEmpty()) candidateLook?.let { overlay?.matchSource(it, lines == queue.current) }
             if (lines != queue.current) {
                 pace.changed()
-                if (lines.isNotEmpty()) candidateLook?.let { overlay?.matchSource(it) }
             } else {
                 pace.idle()
             }
@@ -1405,6 +1413,18 @@ class LiveTranslateService : Service() {
 
         private const val EXTRA_OCR = "ocr_reading"
         fun ocrRunning() = instance?.ocrMode == true && isRunning()
+
+        // Use only already-confirmed window changes; no extra accessibility queries.
+        internal fun gameWindowChanged(pkg: String?) {
+            val live = instance ?: return
+            if (pkg == null || !live.running || live.ocrMode || !App.prefs.gameDialogue ||
+                live.dialogueOwner == pkg) return
+            live.dialogueOwner = pkg
+            if (live.gameQueue != null) {
+                live.invalidateTranslation()
+                live.overlay?.waitForDialogue()
+            }
+        }
 
         internal fun ownForeground(own: Boolean) {
             instance?.ocrSession?.foreground(own)

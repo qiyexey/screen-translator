@@ -45,11 +45,13 @@ class LiveCaptionView @JvmOverloads constructor(context: Context, attrs: Attribu
     private var mode = "panel"
     private var source = GameAppearance.preview
 
-    internal fun matchSource(value: GameAppearance) {
-        if (source == value) return
-        source = value
+    internal fun matchSource(value: GameAppearance, sameDialogue: Boolean) {
+        val next = if (sameDialogue) source.recolor(value) else value
+        if (source == next) return
+        val relayout = source.centered != next.centered || source.lineFraction != next.lineFraction
+        source = next
         applyStyle()
-        rebuild()
+        if (relayout) rebuild()
     }
 
     fun applyStyle() {
@@ -74,7 +76,7 @@ class LiveCaptionView @JvmOverloads constructor(context: Context, attrs: Attribu
         }
         val shadow = if (mode == "panel" && style.light) 0xccffffff.toInt() else 0xd9000000.toInt()
         paint.setShadowLayer(1.8f * density, 0f, .6f * density, shadow)
-        if (mode == "native") paint.clearShadowLayer()
+        if (mode == "native" && !source.needsShadow) paint.clearShadowLayer()
         indicator.color = if (mode == "panel") (0xff shl 24) or style.accent else paint.color
         indicator.strokeWidth = 2 * density
         val previousFixed = fixedSp

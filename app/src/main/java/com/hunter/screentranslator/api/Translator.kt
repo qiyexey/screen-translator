@@ -136,6 +136,12 @@ enum class TranslationEngine(
     val keyless: Boolean
         get() = this == BING_WEB || this == HYMT_LOCAL
 
+    internal val supportsDialogueHistory: Boolean
+        get() = when (this) {
+            DEEPSEEK, OPENAI, CLAUDE, QWEN, GLM, DOUBAO -> true
+            else -> false
+        }
+
     /**
      * 能否查词（v1.29.0 单词查词模式）：AI 引擎让模型直接给释义，必应走它的词典接口。
      * 传统机翻 API 和本地模型只会给一个译文，查词时照常翻译。

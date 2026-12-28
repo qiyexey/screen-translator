@@ -1,7 +1,8 @@
 <resources>
-    <dimen name="md_corner_xs">4dp</dimen>
+    <dimen name="md_corner_field">14dp</dimen>
     <dimen name="md_corner_lg">16dp</dimen>
     <dimen name="md_card_radius">20dp</dimen>
     <dimen name="md_button_height">48dp</dimen>
     <dimen name="md_touch_target">48dp</dimen>
+    <dimen name="home_gutter">16dp</dimen>
 </resources>

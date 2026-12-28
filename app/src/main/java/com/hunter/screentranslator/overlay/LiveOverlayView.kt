@@ -193,7 +193,8 @@ internal class LiveOverlayView @JvmOverloads constructor(
      */
     fun hasContent(): Boolean = contentShown
 
-    fun matchSource(value: com.hunter.screentranslator.util.GameAppearance) = caption.matchSource(value)
+    fun matchSource(value: com.hunter.screentranslator.util.GameAppearance, sameDialogue: Boolean) =
+        caption.matchSource(value, sameDialogue)
     fun applyStyle() = caption.applyStyle()
 
     companion object {

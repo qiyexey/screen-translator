@@ -30,7 +30,9 @@ class CachingTranslator(
         targetLang: String,
         sourceLang: String
     ): Result<String> {
-        // 关掉缓存时完全走原路径，不做任何多余判断（便于排查"译文不对是不是缓存串了"）
+        com.hunter.screentranslator.util.TranslationMemory.find(text, sourceLang, targetLang)?.let {
+            return Result.success(it)
+        }
         if (!App.prefs.cacheEnabled) return delegate.translate(text, targetLang, sourceLang)
 
         val src = text.trim()

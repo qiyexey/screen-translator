@@ -176,6 +176,7 @@ class ScreenReaderService : AccessibilityService() {
         val window = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         if (window && pkg != autoOwner && rootInActiveWindow?.packageName?.toString() == pkg) {
             autoOwner = null
+            LiveTranslateService.gameWindowChanged(pkg)
             drafts.windowChanged(pkg)
             fullscreenJob?.cancel()
             selectionJob?.cancel()
@@ -570,7 +571,7 @@ class ScreenReaderService : AccessibilityService() {
                 else -> ""
             }
             mode = "[框选${if (cover) "·覆盖" else ""}$suffix]"
-            chips = if (cover) lines.map { RegionCoverView.Line(it.box, shot.inkAt(it.box)) } else null
+            chips = if (cover) lines.map { RegionCoverView.Line(it.box, shot.inkAt(it.box, matchSource = true)) } else null
         } finally {
             shot?.recycle()
         }

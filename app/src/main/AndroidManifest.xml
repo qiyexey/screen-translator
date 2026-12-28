@@ -101,6 +101,10 @@
 
         <!-- 主界面 -->
         <activity android:name=".ui.BackgroundActivity" android:exported="false" android:label="@string/theme_background" />
+        <activity android:name=".ui.ReadingBookActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize" android:label="@string/reader_title" />
+        <activity android:name=".ui.FaceTalkActivity" android:exported="false" android:label="@string/talk_title"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.CenterActivity" android:exported="false" android:label="@string/v2_center" />
         <activity
             android:name=".ui.MainActivity"

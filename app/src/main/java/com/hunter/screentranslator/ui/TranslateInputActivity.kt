@@ -130,10 +130,10 @@ class TranslateInputActivity : ThemedActivity() {
     private fun showResult(message: String, success: Boolean = false, error: Boolean = false) {
         b.translationProgress.visibility = View.GONE
         b.btnCopy.isEnabled = success
-        b.tvResult.setTextColor(getColor(when {
-            error -> R.color.md_error
-            success -> R.color.md_on_surface
-            else -> R.color.md_on_surface_variant
+        b.tvResult.setTextColor(com.google.android.material.color.MaterialColors.getColor(b.tvResult, when {
+            error -> androidx.appcompat.R.attr.colorError
+            success -> com.google.android.material.R.attr.colorOnSecondaryContainer
+            else -> com.google.android.material.R.attr.colorOnSurfaceVariant
         }))
         b.tvResult.text = message
         b.scrollResult.scrollTo(0, 0)

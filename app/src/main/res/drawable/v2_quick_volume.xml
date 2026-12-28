@@ -1,4 +1,15 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:width="52dp" android:height="52dp" android:drawable="@drawable/bg_v2_pill" />
-    <item android:width="26dp" android:height="26dp" android:gravity="center" android:drawable="@drawable/ic_volume" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="?attr/colorPrimary" android:fillAlpha="0.115"
+        android:pathData="M17,0H31Q48,0 48,17V31Q48,48 31,48H17Q0,48 0,31V17Q0,0 17,0Z" />
+    <path android:fillColor="?attr/colorPrimary" android:fillAlpha="0.21"
+        android:pathData="M14,13H34Q38,13 38,17V31Q38,35 34,35H14Q10,35 10,31V17Q10,13 14,13Z" />
+    <path android:strokeColor="?attr/colorPrimary" android:strokeWidth="1.8"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M14,13H34Q38,13 38,17V31Q38,35 34,35H14Q10,35 10,31V17Q10,13 14,13Z" />
+    <path android:fillColor="?attr/colorPrimary"
+        android:pathData="M22,17L28,20.5L22,24Z" />
+    <path android:strokeColor="?attr/colorPrimary" android:strokeWidth="1.7"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M15,27h10 M29,27h4 M15,31h4 M23,31h10" />
+</vector>

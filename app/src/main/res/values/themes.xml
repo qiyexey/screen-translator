@@ -209,80 +209,13 @@
       外观是带描边的选择框 + 右侧展开箭头，而不是 Spinner 那种朴素下拉框。
     -->
     <style name="Widget.ScreenTranslator.DropdownLayout" parent="Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu">
-        <item name="boxCornerRadiusTopStart">@dimen/md_corner_xs</item>
-        <item name="boxCornerRadiusTopEnd">@dimen/md_corner_xs</item>
-        <item name="boxCornerRadiusBottomStart">@dimen/md_corner_xs</item>
-        <item name="boxCornerRadiusBottomEnd">@dimen/md_corner_xs</item>
+        <item name="boxCornerRadiusTopStart">@dimen/md_corner_field</item>
+        <item name="boxCornerRadiusTopEnd">@dimen/md_corner_field</item>
+        <item name="boxCornerRadiusBottomStart">@dimen/md_corner_field</item>
+        <item name="boxCornerRadiusBottomEnd">@dimen/md_corner_field</item>
     </style>
 
-    <!--
-      无边框下拉（v1.20.1，主页「自动检测 ⇄ 中文」那一行用）
 
-      ## 为什么必须还是 TextInputLayout
-
-      我一开始为了保住 Google 翻译那种"一行扁平文字"的观感，
-      **直接把 MaterialAutoCompleteTextView 裸放进 LinearLayout、不套 TIL**。
-      结果下拉列表根本弹不出来 —— 反编译 material 1.12.0 的
-      MaterialAutoCompleteTextView 可以看到它有一个
-      `findTextInputLayoutAncestor()`：展开列表、定位弹窗、取
-      ExposedDropdownMenu 样式，全靠找到外层 TextInputLayout。
-      找不到祖先就走不通，点击只会走 AutoCompleteTextView 的默认行为。
-
-      所以结论是：**要下拉，就必须有 TIL**。观感问题改用"把 TIL 画成透明"来解决，
-      而不是"不要 TIL"。
-
-      ## ⚠️ 不能用 boxBackgroundMode=none（v1.20.2 血泪修正）
-
-      上一版这里写的是 `boxBackgroundMode=none` + `boxStrokeWidth=0dp`，
-      想当然地以为"把盒子关掉就是无边框"。结果**首页一 inflate 就崩**：
-
-        FATAL EXCEPTION: main
-        java.lang.RuntimeException: Unable to start activity .../ui.MainActivity:
-          android.view.InflateException: Binary XML file line #102 in layout/activity_main:
-          Error inflating class com.google.android.material.textfield.TextInputLayout
-        Caused by: java.lang.reflect.InvocationTargetException
-        Caused by: java.lang.IllegalStateException:
-          The current box background mode 0 is not supported by the end icon mode 3
-          at EndCompoundLayout.setEndIconMode(EndCompoundLayout.java:377)
-          at TextInputLayout.<init>(TextInputLayout.java:690)
-
-      反编译 material 1.12.0 两个类，机制一清二楚：
-
-        // EndCompoundLayout.setEndIconMode(int mode) —— 构造期就调用
-        if (!delegate.isBoxBackgroundModeSupported(
-                textInputLayout.getBoxBackgroundMode()))
-            throw new IllegalStateException(
-                "The current box background mode " + boxMode
-                    + " is not supported by the end icon mode " + mode);
-
-        // DropdownMenuEndIconDelegate.isBoxBackgroundModeSupported(int mode)
-        return mode != 0;      // 0 = BOX_BACKGROUND_NONE，直接拒绝
-
-      而 `endIconMode=3` 就是 ExposedDropdownMenu 父样式给的
-      `endIconMode=dropdown_menu` —— 也就是下拉箭头。
-      于是"无底色(0)" 与 "下拉箭头(3)" 是**互斥**的，必须在两者里选一个。
-
-      结论：**保下拉箭头，不要用 none**。观感改用"把颜色画成透明"来实现 ——
-      FilledBox 仍然占着那个盒子的位置，但底色和描边都是透明的，
-      在 surface 底上看过去就是一行纯文字。
-    -->
-    <style name="Widget.ScreenTranslator.DropdownLayout.Borderless"
-        parent="Widget.Material3.TextInputLayout.FilledBox.ExposedDropdownMenu">
-        <!--
-          不要写 boxBackgroundMode —— 继承 FilledBox 的 filled(1)，
-          这样 endIconMode=dropdown_menu 才合法（见上方注释）。
-          要让盒子"看不见"，改颜色而不是改模式：
-        -->
-        <item name="boxBackgroundColor">@android:color/transparent</item>
-        <item name="boxStrokeColor">@android:color/transparent</item>
-        <item name="boxStrokeErrorColor">@android:color/transparent</item>
-        <!-- 去掉 FilledBox 顶部那截给浮动 label 预留的留白 -->
-        <item name="boxCollapsedPaddingTop">0dp</item>
-        <!-- 这一行不要浮动标签；文字本身就是当前语言名 -->
-        <item name="hintEnabled">false</item>
-        <!-- 下拉箭头颜色跟正文一致，不要太抢眼 -->
-        <item name="endIconTint">?attr/colorOnSurfaceVariant</item>
-    </style>
 
     <!--
       注意：这里**没有**给内层 MaterialAutoCompleteTextView 配样式。
@@ -387,4 +320,44 @@
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
 
+    <style name="HeroShape" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">28dp</item>
+    </style>
+
+    <style name="BrandMark" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">25%</item>
+    </style>
+
+    <style name="HomeTool" parent="">
+        <item name="android:gravity">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:paddingVertical">9dp</item>
+        <item name="android:background">@drawable/tool_feedback</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="HomeRule" parent="">
+        <item name="android:layout_marginStart">68dp</item>
+        <item name="android:layout_marginEnd">16dp</item>
+        <item name="android:background">@drawable/tool_divider</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="SectionTitle" parent="TextAppearance.ScreenTranslator.Subtitle">
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:letterSpacing">0.035</item>
+    </style>
+    <style name="SettingsTitle" parent="SectionTitle">
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">14dp</item>
+        <item name="android:paddingBottom">2dp</item>
+    </style>
 </resources>

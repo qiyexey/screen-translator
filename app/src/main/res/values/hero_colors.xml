@@ -1,10 +1,12 @@
 <resources>
+    <attr name="heroScene" format="reference" />
     <attr name="heroStart" format="color" />
     <attr name="heroMiddle" format="color" />
     <attr name="heroEnd" format="color" />
     <attr name="heroAccent" format="color" />
 
     <style name="HeroJade" parent="">
+        <item name="heroScene">@drawable/scene_ferry</item>
         <item name="heroStart">#073F3E</item>
         <item name="heroMiddle">#075C54</item>
         <item name="heroEnd">#077166</item>
@@ -12,6 +14,7 @@
     </style>
 
     <style name="HeroOcean" parent="">
+        <item name="heroScene">@drawable/scene_lighthouse</item>
         <item name="heroStart">#102F5A</item>
         <item name="heroMiddle">#124C8C</item>
         <item name="heroEnd">#1766AD</item>
@@ -19,6 +22,7 @@
     </style>
 
     <style name="HeroIris" parent="">
+        <item name="heroScene">@drawable/scene_observatory</item>
         <item name="heroStart">#332158</item>
         <item name="heroMiddle">#54388F</item>
         <item name="heroEnd">#6B46BA</item>
@@ -26,6 +30,7 @@
     </style>
 
     <style name="HeroRose" parent="">
+        <item name="heroScene">@drawable/scene_blossom</item>
         <item name="heroStart">#561D36</item>
         <item name="heroMiddle">#892B51</item>
         <item name="heroEnd">#A13A62</item>
@@ -33,6 +38,7 @@
     </style>
 
     <style name="HeroAmber" parent="">
+        <item name="heroScene">@drawable/scene_dunes</item>
         <item name="heroStart">#56280F</item>
         <item name="heroMiddle">#87401B</item>
         <item name="heroEnd">#9E4C15</item>
@@ -40,6 +46,7 @@
     </style>
 
     <style name="HeroSlate" parent="">
+        <item name="heroScene">@drawable/scene_alpine</item>
         <item name="heroStart">#202936</item>
         <item name="heroMiddle">#364557</item>
         <item name="heroEnd">#526579</item>

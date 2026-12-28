@@ -5,6 +5,15 @@ internal data class ReadingArea(
     val left: Int, val top: Int, val right: Int, val bottom: Int,
     val width: Int, val height: Int, val exclude: Boolean
 ) {
+    fun scaled(w: Int, h: Int): RegionText? {
+        if (width <= 0 || height <= 0 || w <= 0 || h <= 0) return null
+        val l = ((left.toLong() * w + width - 1) / width).toInt().coerceIn(0, w)
+        val t = ((top.toLong() * h + height - 1) / height).toInt().coerceIn(0, h)
+        val r = (right.toLong() * w / width).toInt().coerceIn(0, w)
+        val b = (bottom.toLong() * h / height).toInt().coerceIn(0, h)
+        return if (l < r && t < b) RegionText("", l, t, r, b) else null
+    }
+
     fun allows(row: RegionText, w: Int, h: Int): Boolean {
         if (w <= 0 || h <= 0 || width <= 0 || height <= 0) return false
         val l = left.toLong() * w

@@ -28,6 +28,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnEngine"
+            app:backgroundTint="?attr/colorSurfaceContainerLow"
             style="@style/Widget.ScreenTranslator.Button.Outlined"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -70,6 +71,7 @@
         -->
         <com.google.android.material.textfield.TextInputLayout
             style="@style/Widget.ScreenTranslator.DropdownLayout"
+            app:boxBackgroundColor="?attr/colorSurfaceContainerLow"
             android:layout_width="0dp"
             android:layout_weight="1"
             android:layout_height="wrap_content"
@@ -242,7 +244,7 @@
         android:layout_weight="5"
         android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="12dp"
-        android:background="@drawable/bg_translation_panel"
+        android:background="@drawable/bg_result_card"
         android:fillViewport="true">
 
         <TextView
@@ -263,7 +265,8 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:padding="12dp">
+        android:paddingHorizontal="12dp" android:paddingVertical="6dp"
+        android:background="?attr/colorSurfaceContainerLow">
 
         <TextView
             android:id="@+id/tvStatus"

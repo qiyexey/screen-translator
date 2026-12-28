@@ -37,6 +37,26 @@ class BingWebTranslatorTest {
         }
     }
 
+    @Test fun regionalV2TranslatorUsesItsOwnWidgetIdentifier() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(html.replace("translator.", "SERP.")))
+            server.enqueue(MockResponse().setBody(translation))
+            val client = BingWebTranslator(server.url("/translatorv2/").toString(), OkHttpClient())
+            assertEquals("你好", client.translate("Hello", "zh").getOrThrow())
+            server.takeRequest()
+            assertEquals("SERP.5023", server.takeRequest().requestUrl?.queryParameter("IID"))
+        }
+    }
+
+    @Test fun unrelatedSearchPageIsNotATranslator() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(html.replace("translator.", "SERP.")))
+            val client = BingWebTranslator(server.url("/search").toString(), OkHttpClient())
+            assertTrue(client.translate("Hi", "zh").isFailure)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
     @Test fun reusesSessionForSubsequentRequests() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(html))
