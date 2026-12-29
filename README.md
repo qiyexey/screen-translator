@@ -14,6 +14,14 @@
     <a href="https://cdn.jsdelivr.net/gh/qiyexey/screen-translator@e0273f37bd1535dd3bd09553389f753edc85a0d2/promo/v3.2.0/Qingyi-3.2-film.mp4"><strong>▶ 观看轻译 3.2 宣传片《读懂沿途的风景》</strong></a> · 40 秒
     · <a href="https://github.com/qiyexey/screen-translator/raw/refs/heads/main/promo/v3.2.0/Qingyi-3.2-film.mp4">下载 MP4</a>
   </p>
+  <details>
+    <summary>往期宣传片 · 轻译 2.5《读懂眼前这一屏》 · 36 秒</summary>
+    <p><a href="https://cdn.jsdelivr.net/gh/qiyexey/screen-translator@ff63456669b40e87b93bd98d13eedbc49f22c325/promo/v2.5.0/Qingyi-2.5-film.mp4"><img src="promo/v2.5.0/preview.jpg" width="728" alt="观看轻译 2.5 宣传片，体验沉浸阅读、游戏对白、草稿翻译和双语字幕"></a></p>
+    <p>
+      <a href="https://cdn.jsdelivr.net/gh/qiyexey/screen-translator@ff63456669b40e87b93bd98d13eedbc49f22c325/promo/v2.5.0/Qingyi-2.5-film.mp4"><strong>▶ 观看轻译 2.5 宣传片</strong></a>
+      · <a href="https://github.com/qiyexey/screen-translator/raw/refs/heads/main/promo/v2.5.0/Qingyi-2.5-film.mp4">下载 MP4</a>
+    </p>
+  </details>
 </div>
 
 **轻译**是一款 Android 沉浸式翻译工具。读外文网页时，译文会覆盖在对应的原文上，随页面滚动更新。回复消息时，先用熟悉的语言写好草稿，预览译文后再替换输入框里的文字。看外语视频可以打开双语字幕，出门遇到看不懂的菜单也可以直接拍照翻译。
