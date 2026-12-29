@@ -9,10 +9,10 @@
     · <a href="#隐私与权限">隐私与权限</a>
   </p>
   <p>Android 8.0 及以上 · ARM64 · <a href="LICENSE">MIT 开源协议</a></p>
-  <a href="https://cdn.jsdelivr.net/gh/qiyexey/screen-translator@ff63456669b40e87b93bd98d13eedbc49f22c325/promo/v2.5.0/Qingyi-2.5-film.mp4"><img src="promo/v2.5.0/preview.jpg" width="728" alt="观看轻译 2.5 宣传片，体验沉浸阅读、游戏对白、草稿翻译和双语字幕"></a>
+  <a href="https://cdn.jsdelivr.net/gh/qiyexey/screen-translator@e0273f37bd1535dd3bd09553389f753edc85a0d2/promo/v3.2.0/Qingyi-3.2-film.mp4"><img src="promo/v3.2.0/preview.jpg" width="728" alt="观看轻译 3.2 宣传片，体验混合识别、漏译重试、双语阅读和实时字幕"></a>
   <p>
-    <a href="https://cdn.jsdelivr.net/gh/qiyexey/screen-translator@ff63456669b40e87b93bd98d13eedbc49f22c325/promo/v2.5.0/Qingyi-2.5-film.mp4"><strong>▶ 观看《读懂眼前这一屏》</strong></a> · 36 秒
-    · <a href="https://github.com/qiyexey/screen-translator/raw/refs/heads/main/promo/v2.5.0/Qingyi-2.5-film.mp4">下载 MP4</a>
+    <a href="https://cdn.jsdelivr.net/gh/qiyexey/screen-translator@e0273f37bd1535dd3bd09553389f753edc85a0d2/promo/v3.2.0/Qingyi-3.2-film.mp4"><strong>▶ 观看轻译 3.2 宣传片《读懂沿途的风景》</strong></a> · 40 秒
+    · <a href="https://github.com/qiyexey/screen-translator/raw/refs/heads/main/promo/v3.2.0/Qingyi-3.2-film.mp4">下载 MP4</a>
   </p>
 </div>
 
