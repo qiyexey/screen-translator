@@ -14,6 +14,19 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+/** In access order, drop cold text and geometry first. Keep the visible page copyable. */
+internal fun <T> trimDocumentPages(pages: LinkedHashMap<Int, T>, visible: Int,
+    maxPages: Int, budget: Long, weight: (T) -> Long) {
+    var bytes = pages.values.sumOf(weight)
+    val entries = pages.entries.iterator()
+    while ((pages.size > maxPages || bytes > budget) && entries.hasNext()) {
+        val item = entries.next()
+        if (item.key == visible) continue
+        bytes -= weight(item.value)
+        entries.remove()
+    }
+}
+
 internal sealed class ReadingBook(val size: Int) {
     open fun close() = Unit
 

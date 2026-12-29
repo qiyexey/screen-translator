@@ -39,6 +39,7 @@ import com.hunter.screentranslator.util.EdgeToEdge
 import com.hunter.screentranslator.util.HistoryStore
 import com.hunter.screentranslator.util.OcrEngine
 import com.hunter.screentranslator.util.Speaker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -129,7 +130,6 @@ class CameraTranslateActivity : ThemedActivity() {
     private lateinit var resultCard: View
 
     private var imageCapture: ImageCapture? = null
-    private var lastTranslated = ""
 
     /** 冻结帧（已按 rotationDegrees 摆正、未缩放的原图）—— 与引擎共用同一张 */
     private val frozen: Bitmap? get() = ovEngine.frame
@@ -314,6 +314,10 @@ class CameraTranslateActivity : ThemedActivity() {
             ContextCompat.getMainExecutor(this),
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
+                    if (isFinishing || isDestroyed) {
+                        image.close()
+                        return
+                    }
                     val bmp = bitmapFrom(image)
                     if (bmp == null) {
                         btnShutter.isEnabled = true
@@ -477,16 +481,22 @@ class CameraTranslateActivity : ThemedActivity() {
 
         lifecycleScope.launch {
             val engineKey = App.prefs.engine
-            val result = withContext(Dispatchers.IO) {
-                TranslatorFactory.current().translate(text, App.prefs.targetLang, App.prefs.sourceLang)
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    TranslatorFactory.current().translate(text, App.prefs.targetLang, App.prefs.sourceLang)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                progress.visibility = View.GONE
+                wholeBusy = false
+                btnShutter.isEnabled = true
             }
-            progress.visibility = View.GONE
-            wholeBusy = false
-            btnShutter.isEnabled = true
 
             result.fold(
                 onSuccess = { out ->
-                    lastTranslated = out
                     tvResult.text = out
                     tvStatus.text = getString(R.string.camera_engine_done, engineKey)
                     addHistory(text, out, "📷 拍照翻译")
@@ -721,11 +731,11 @@ class CameraTranslateActivity : ThemedActivity() {
             text = "🔊 朗读"
             textSize = 13f
             setOnClickListener {
-                if (tvSource.text.isNotBlank() || lastTranslated.isNotBlank()) {
+                if (tvSource.text.isNotBlank() || tvResult.text.isNotBlank()) {
                     Speaker.speakContent(
                         this@CameraTranslateActivity,
                         tvSource.text.toString(),
-                        lastTranslated
+                        tvResult.text.toString()
                     )
                 } else {
                     toast(getString(R.string.camera_translate_t07))
@@ -763,8 +773,8 @@ class CameraTranslateActivity : ThemedActivity() {
     }
 
     override fun onDestroy() {
-        frozen?.let { runCatching { it.recycle() } }
-        // 引擎只持有引用不持有生命周期，这里清掉避免继续引用已 recycle 的位图
+        // The asynchronous recognizer may still own this frame.
+        ivFrame.setImageDrawable(null)
         ovEngine.setFrame(null)
         super.onDestroy()
     }

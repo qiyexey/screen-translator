@@ -307,6 +307,8 @@ class OverlayService : Service() {
 
         private var immersiveActive = false
 
+        internal fun panelReady() = !immersiveActive && instance?.overlayView != null
+
         fun ballVisible() = instance?.ballView?.isShown == true
 
         fun markImmersive(active: Boolean) {

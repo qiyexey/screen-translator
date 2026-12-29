@@ -26,7 +26,8 @@ internal fun retainedRows(old: List<RegionText>, next: List<RegionText>, moving:
 
 /** Estimates from foreground runs in an accessibility rectangle, in physical pixels. */
 data class SourceType(val size: Int, val bold: Boolean, val spacing: Float, val inset: Int,
-                      val weight: Int = if (bold) 700 else 400, val centered: Boolean = false) {
+                      val weight: Int = if (bold) 700 else 400, val centered: Boolean = false, val outlineColor: Int? = null,
+                      val alignRight: Boolean = false, val lineCount: Int = 1) {
     companion object {
         internal fun measure(width: Int, height: Int, ink: OverlayInk, row: (Int) -> IntArray): SourceType? {
             if (width < 16 || height < 10 || width > 4096 || height > 1600 || ink.start != ink.end) return null
@@ -102,12 +103,14 @@ data class SourceType(val size: Int, val bold: Boolean, val spacing: Float, val 
                 }
                 return 0
             }
-            val centered = bands.size == 1 && run {
-                val a = margin(columns.indices)
-                val b = margin(columns.lastIndex downTo 0)
+            val a = margin(columns.indices)
+            val b = margin(columns.lastIndex downTo 0)
+            val centered = bands.size == 1 &&
                 minOf(a, b) >= maxOf(glyph / 2, width / 13) && abs(a - b) <= minOf(glyph, width / 14)
-            }
-            return SourceType(size, weight == 700, spacing, inset, weight, centered)
+            val endAligned = bands.size == 1 && a > width / 3 && b <= maxOf(glyph, width / 12) &&
+                a - b > 2 * glyph
+            return SourceType(size, weight == 700, spacing, if (endAligned) width - right - 1 else inset,
+                weight, centered, alignRight = endAligned, lineCount = bands.size)
         }
     }
 }

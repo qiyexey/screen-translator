@@ -135,8 +135,14 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
 
     // Keep the last frame even when the compositor stops producing images on a static page.
     @Synchronized
-    internal fun readingSnapshot(): Bitmap? {
+    internal fun readingSnapshot(crop: android.graphics.Rect? = null): Bitmap? {
         val full = fullBmp ?: return null
+        if (crop != null) {
+            if (crop.isEmpty || crop.left < 0 || crop.top < 0 ||
+                crop.right > frameWidth || crop.bottom > frameHeight) return null
+            if (crop.width() != frameWidth || crop.height() != frameHeight)
+                return Bitmap.createBitmap(full, crop.left, crop.top, crop.width(), crop.height())
+        }
         return if (full.width != frameWidth) Bitmap.createBitmap(full, 0, 0, frameWidth, frameHeight)
         else full.copy(Bitmap.Config.ARGB_8888, false)
     }
@@ -218,10 +224,22 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
         val (fw, fh) = frameSizeFor(dm.widthPixels, dm.heightPixels)
         if (fw == frameWidth && fh == frameHeight) return false
 
+        return replaceReader(vd, fw, fh, dm.densityDpi)
+    }
+
+    // Request a fresh buffer on the existing projection. Never replay the previous
+    // app's cached bitmap after resume or request an additional virtual display.
+    @Synchronized
+    internal fun refreshReadingSurface(): Boolean {
+        if (!running || !reading) return false
+        return replaceReader(display ?: return false, frameWidth, frameHeight, null)
+    }
+
+    private fun replaceReader(vd: VirtualDisplay, fw: Int, fh: Int, density: Int?): Boolean {
         var newReader: ImageReader? = null
         return try {
             newReader = ImageReader.newInstance(fw, fh, PixelFormat.RGBA_8888, 2)
-            vd.resize(fw, fh, dm.densityDpi)
+            if (density != null) vd.resize(fw, fh, density)
             vd.surface = newReader.surface
             runCatching { reader?.close() }
             reader = newReader
@@ -229,7 +247,7 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
             fullBmp = null
             frameWidth = fw
             frameHeight = fh
-            Log.i(TAG, "屏幕尺寸变化，取帧面重建为 ${fw}x$fh")
+            if (density != null) Log.i(TAG, "屏幕尺寸变化，取帧面重建为 ${fw}x$fh")
             true
         } catch (e: Exception) {
             // 重建失败就沿用旧取帧面（坐标可能偏，但不至于完全停摆）

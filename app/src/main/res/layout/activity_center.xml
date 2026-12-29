@@ -57,6 +57,18 @@
                         android:text="@string/reading_layout_help" android:textSize="14sp" android:lineSpacingExtra="3dp"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                     <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/sceneAdaptation" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:textSize="16sp" android:textStyle="bold" android:minHeight="52dp" android:text="@string/reading_scene_adaptation" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/reading_scene_help" android:textSize="14sp" android:lineSpacingExtra="3dp"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/hybridReading" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:textSize="16sp" android:textStyle="bold" android:minHeight="52dp" android:text="@string/reading_hybrid" />
+                    <TextView android:id="@+id/hybridHelp" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/reading_hybrid_help" android:textSize="14sp" android:lineSpacingExtra="3dp"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/contextual" android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:textSize="16sp" android:textStyle="bold" android:minHeight="52dp" android:text="@string/reading_context" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -138,6 +150,9 @@
                         app:backgroundTint="?attr/colorSurfaceContainerLow" app:strokeWidth="0dp" app:iconTint="?attr/colorPrimary" android:textColor="?attr/colorOnSurface"
                         android:text="@string/v2_stop" android:gravity="start|center_vertical"
                         android:minHeight="60dp" app:iconPadding="14dp" app:iconGravity="start" app:icon="@drawable/ic_bolt" />
+                    <com.google.android.material.button.MaterialButton android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:id="@+id/drain" style="@style/Widget.ScreenTranslator.Button.Outlined"
+                        android:text="@string/caption_drain" android:visibility="gone" android:minHeight="52dp" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_caption_help"
                         android:textSize="14sp" android:lineSpacingExtra="3dp" android:layout_marginVertical="8dp"
                         android:textColor="?attr/colorOnSurfaceVariant" />

@@ -12,6 +12,8 @@ import android.text.InputType
 import android.view.View
 import android.widget.EditText
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
@@ -33,6 +35,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Keep the exact export chosen by the user across picker rotations, in memory only. */
+internal class SubtitleExportModel : ViewModel() {
+    private var snapshot = ""
+
+    fun prepare(text: String): Boolean {
+        snapshot = text
+        return text.isNotEmpty()
+    }
+
+    fun take(): String = snapshot.also { snapshot = "" }
+}
+
 class CenterActivity : BaseActivity() {
     private lateinit var b: ActivityCenterBinding
     private val config = Experience
@@ -40,7 +54,7 @@ class CenterActivity : BaseActivity() {
     private val scripts by lazy { resources.getStringArray(R.array.v2_scripts) }
     private val tones by lazy { resources.getStringArray(R.array.v2_tones) }
     private var playback = false
-    private var pendingExport = ""
+    private val pendingExport by viewModels<SubtitleExportModel>()
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) authorize() else toast(getString(R.string.v2_caption_error))
     }
@@ -48,8 +62,7 @@ class CenterActivity : BaseActivity() {
         if (it.resultCode == RESULT_OK && it.data != null) startAudio(it.data)
     }
     private val export = registerForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
-        val content = pendingExport.ifEmpty { CaptionService.track.export() }
-        pendingExport = ""
+        val content = pendingExport.take()
         if (uri != null) lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
@@ -88,6 +101,12 @@ class CenterActivity : BaseActivity() {
         }
         b.smartLayout.isChecked = config.smartLayout
         b.smartLayout.setOnCheckedChangeListener { _, enabled -> config.smartLayout = enabled }
+        b.sceneAdaptation.isChecked = config.sceneAdaptation
+        b.sceneAdaptation.setOnCheckedChangeListener { _, enabled -> config.sceneAdaptation = enabled }
+        b.hybridReading.isEnabled = Build.VERSION.SDK_INT >= 30
+        b.hybridReading.isChecked = b.hybridReading.isEnabled && config.hybridReading
+        if (!b.hybridReading.isEnabled) b.hybridHelp.setText(R.string.reading_hybrid_unavailable)
+        b.hybridReading.setOnCheckedChangeListener { _, enabled -> config.hybridReading = enabled }
         b.contextual.isChecked = config.contextual
         b.contextual.setOnCheckedChangeListener { _, enabled -> config.contextual = enabled }
         b.shortcuts.isChecked = App.prefs.ballQuickMenu && App.prefs.floatingBall
@@ -159,19 +178,31 @@ class CenterActivity : BaseActivity() {
         b.play.setOnClickListener { begin(true) }
         b.mic.setOnClickListener { begin(false) }
         b.stop.setOnClickListener { stopService(Intent(this, CaptionService::class.java)) }
+        b.drain.setOnClickListener {
+            runCatching { startService(Intent(this, CaptionService::class.java).setAction("drain")) }
+                .onFailure { toast(getString(R.string.v2_caption_error)) }
+        }
         b.clear.setOnClickListener {
             MaterialAlertDialogBuilder(this).setTitle(R.string.v2_caption_clear)
                 .setPositiveButton(android.R.string.ok) { _, _ -> CaptionService.track.clear() }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }
         b.export.setOnClickListener {
-            pendingExport = CaptionService.track.export()
-            if (pendingExport.isEmpty()) toast(getString(R.string.v2_no_notes))
+            if (!pendingExport.prepare(CaptionService.track.export())) toast(getString(R.string.v2_no_notes))
             else export.launch("subtitles.srt")
         }
         lifecycleScope.launch {
-            CaptionService.observing.collect { on ->
-                b.status.setText(if (on) R.string.v2_live_on else R.string.v2_live_off)
+            kotlinx.coroutines.flow.combine(CaptionService.observing, CaptionService.draining,
+                CaptionService.skipped) { on, ending, dropped -> Triple(on, ending, dropped) }
+                .collect { (on, ending, dropped) ->
+                val state = getString(when {
+                    ending -> R.string.caption_draining
+                    on -> R.string.v2_live_on
+                    else -> R.string.v2_live_off
+                })
+                b.status.text = if (dropped == 0) state else state + "\n" + getString(R.string.caption_dropped, dropped)
+                b.drain.visibility = if (on && !ending) View.VISIBLE else View.GONE
+                b.export.isEnabled = !ending
                 b.stop.isEnabled = on
                 b.bottom.isEnabled = !on
                 b.play.isEnabled = !on && Build.VERSION.SDK_INT >= 29

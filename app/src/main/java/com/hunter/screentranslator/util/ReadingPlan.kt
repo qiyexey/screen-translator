@@ -1,6 +1,12 @@
 package com.hunter.screentranslator.util
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 
@@ -17,11 +23,25 @@ enum class ReadingRole {
     }
 }
 
+/** Access order keeps frequently revisited screens warm for the current reading session. */
+internal class ReadingCache : LinkedHashMap<String, String>(128, .75f, true) {
+    var retryMissing = false
+    var returning = false
+    var failedKeys: Set<String> = emptySet()
+    override fun clear() {
+        retryMissing = false
+        returning = false
+        failedKeys = emptySet()
+        super.clear()
+    }
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 512
+}
+
 internal class ReadingPlan private constructor(
     private val rows: List<RegionText>,
     val roles: List<ReadingRole>,
     private val blocks: List<List<Int>>,
-    private val scope: String, private val pinned: List<String?>
+    private val scope: String, private val pinned: List<String?>, private val mixed: List<MixedReading?>
 ) {
     companion object {
         private val quoted = Regex("""[「『“"]..+?[」』”"]""")
@@ -29,10 +49,12 @@ internal class ReadingPlan private constructor(
         fun create(
             rows: List<RegionText>, width: Int, sizes: List<Int?>,
             buttons: Set<RegionText>, headings: Set<RegionText>, chat: Boolean,
-            smart: Boolean, context: Boolean, scope: String, memory: (String) -> String? = { null }
+            smart: Boolean, context: Boolean, scope: String, mixedTarget: String? = null,
+            memory: (String) -> String? = { null }
         ): ReadingPlan {
             require(rows.size == sizes.size)
             val pinned = rows.map { memory(it.text) }
+            val mixed = rows.map { row -> mixedTarget?.let { MixedReading.split(row.text, it) } }
             val measured = sizes.filterNotNull().sorted()
             val normal = measured.getOrNull((measured.size - 1) / 2)
             // A left/right/left exchange is a useful visual hint on OCR pages without app metadata.
@@ -78,7 +100,8 @@ internal class ReadingPlan private constructor(
                 val last = blocks.lastOrNull()
                 val row = rows[i]
                 val prev = last?.lastOrNull()?.let(rows::get)
-                val join = if (pinned[i] != null || pinned.getOrNull(i - 1) != null || !context || last == null || prev == null || last.size >= 8 ||
+                val join = if (mixed[i] != null || mixed.getOrNull(i - 1) != null ||
+                    pinned[i] != null || pinned.getOrNull(i - 1) != null || !context || last == null || prev == null || last.size >= 8 ||
                     last.sumOf { rows[it].text.length + 1 } + row.text.length > 800) false else {
                     val gap = row.top - prev.bottom
                     val em = sizes[i] ?: minOf(row.bottom - row.top, prev.bottom - prev.top, width / 20)
@@ -104,7 +127,7 @@ internal class ReadingPlan private constructor(
                     }
                 }
             }
-            return ReadingPlan(rows, resolved, blocks, scope, pinned)
+            return ReadingPlan(rows, resolved, blocks, scope, pinned, mixed)
         }
     }
 
@@ -117,16 +140,56 @@ internal class ReadingPlan private constructor(
         }
     }
 
+    private data class Work(val block: List<Int>, val pending: List<Int>, val role: ReadingRole, val priority: Int)
+
+    private class BlockFailure(cause: Throwable) : Exception(cause)
+
+    var incomplete = 0
+        private set
+
     suspend fun render(
         missing: List<Int>, cache: MutableMap<String, String>,
-        request: suspend (ReadingRole, String) -> Result<String>, paint: (Int, String) -> Unit
+        request: suspend (ReadingRole, String) -> Result<String>,
+        viewportHeight: Int = 0, allowPanelRetry: Boolean = false, paint: (Int, String) -> Unit
     ) {
-        val needed = missing.toSet()
+        val missingRows = missing.toSet()
+        val retry = (cache as? ReadingCache)?.retryMissing == true
+        val deferred = if (cache is ReadingCache && cache.returning && !retry) cache.failedKeys else emptySet()
+        if (cache is ReadingCache) {
+            cache.retryMissing = false
+            cache.returning = false
+        }
+        incomplete = 0
+        val destinations = rows.indices.filter { it in missingRows }.groupBy { keys[it] }
+        // Use the first occurrence of each entire context block as the source, even
+        // if only a later copy needs repainting. The position is part of the key.
+        val needed = rows.indices.distinctBy { keys[it] }.filterTo(mutableSetOf()) {
+            keys[it] in destinations && (keys[it] !in deferred || cache.containsKey(keys[it]) || pinned[it] != null)
+        }
+        var hasTranslation = missingRows.size < rows.size
+        fun display(i: Int, value: String) {
+            if (value == rows[i].text) return
+            for (index in destinations.getValue(keys[i])) paint(index, value)
+            hasTranslation = true
+        }
         val singles = mutableListOf<Int>()
+        val work = mutableListOf<Work>()
+        val height = viewportHeight.takeIf { it > 0 } ?: (rows.maxOfOrNull { it.bottom } ?: 0).coerceAtLeast(1)
+        fun priority(i: Int): Int {
+            val penalty = when (roles[i]) {
+                ReadingRole.BUTTON -> 3 * height
+                ReadingRole.HEADING -> height / 2
+                else -> 0
+            }
+            return destinations.getValue(keys[i]).minOf { index ->
+                val row = rows[index]
+                abs(row.top + row.bottom - height)
+            } + penalty
+        }
         fun publish(i: Int, value: String) {
-            if (cache.size >= 256) cache.remove(cache.keys.first())
+            if (cache !is ReadingCache && cache.size >= 256) cache.remove(cache.keys.first())
             cache[keys[i]] = value
-            if (value != rows[i].text) paint(i, value)
+            display(i, value)
         }
         for (block in blocks) {
             coroutineContext.ensureActive()
@@ -135,20 +198,76 @@ internal class ReadingPlan private constructor(
                 if (i in needed) {
                     // A correction made for this session can override a saved translation.
                     val fixed = cache[keys[i]] ?: pinned[i]
-                    if (fixed == null) singles.add(i)
-                    else if (fixed != rows[i].text) paint(i, fixed)
+                    if (fixed == null && mixed[i] != null) work.add(Work(block, block, roles[i], priority(i)))
+                    else if (fixed == null) singles.add(i)
+                    else display(i, fixed)
                 }
                 continue
             }
             val pending = block.filter { i ->
                 if (i !in needed) return@filter false
                 val hit = cache[keys[i]]
-                if (hit != null && hit != rows[i].text) paint(i, hit)
+                if (hit != null) display(i, hit)
                 hit == null
             }
             if (pending.isEmpty()) continue
+            if (retry && pending.size < block.size) {
+                // The merged request was already tried. Do not resend completed lines.
+                singles.addAll(pending)
+                continue
+            }
             val role = roles[block.last()]
-            val result = request(role, block.joinToString("\n") { rows[it].text }).getOrThrow()
+            work.add(Work(block, pending, role, pending.minOf(::priority)))
+        }
+        for ((role, indices) in singles.groupBy { roles[it] }) {
+            // Keep document order inside a batch, including duplicate lines.
+            val batches = indices.groupBy { rows[it].text }.values.sortedBy { group -> group.minOf(::priority) }
+            for (group in batches.chunked(8)) {
+                val batch = group.flatten().sorted()
+                work.add(Work(emptyList(), batch, role, batch.minOf(::priority)))
+            }
+        }
+        val permits = Semaphore(2)
+        var failure: Throwable? = null
+        var consecutiveFailures = 0
+        suspend fun ask(role: ReadingRole, text: String) = permits.withPermit {
+            coroutineContext.ensureActive()
+            // Already queued per-line fallbacks share the outage limit.
+            if (consecutiveFailures >= 2) return@withPermit Result.failure<String>(BlockFailure(requireNotNull(failure)))
+            val result = try {
+                request(role, text)
+            } catch (e: java.io.IOException) {
+                Result.failure(e)
+            }
+            coroutineContext.ensureActive()
+            val error = result.exceptionOrNull()
+            if (error is CancellationException) throw error
+            if (error is Error) throw error
+            if (result.getOrNull().isNullOrBlank()) {
+                val cause = error ?: IllegalStateException("引擎返回了空译文")
+                if (failure == null) failure = cause
+                consecutiveFailures++
+                Result.failure(BlockFailure(cause))
+            } else {
+                consecutiveFailures = 0
+                result
+            }
+        }
+        suspend fun run(item: Work) {
+            val (block, pending, role) = item
+            if (block.size == 1) {
+                val i = block.single()
+                val result = requireNotNull(mixed[i]).translate { ask(role, it) }
+                coroutineContext.ensureActive()
+                if (result != null) publish(i, result)
+                return
+            }
+            if (block.isEmpty()) {
+                ImmersivePage.translate(pending.map { rows[it] }, cache, { ask(role, it) },
+                    keyAt = { keys[pending[it]] }) { i, value -> display(pending[i], value) }
+                return
+            }
+            val result = ask(role, block.joinToString("\n") { rows[it].text }).getOrThrow()
             coroutineContext.ensureActive()
             val split = result.trim().lines().map(String::trim)
             if (split.size == block.size && split.none { it.isBlank() }) {
@@ -157,15 +276,35 @@ internal class ReadingPlan private constructor(
                 // Never attach a merged paragraph to an arbitrary row.
                 for (i in pending) {
                     coroutineContext.ensureActive()
-                    val value = request(roles[i], rows[i].text).getOrThrow().trim()
+                    val value = ask(roles[i], rows[i].text).getOrNull()?.trim() ?: continue
                     coroutineContext.ensureActive()
                     if (value.isNotBlank()) publish(i, value)
                 }
             }
         }
-        for ((role, indices) in singles.groupBy { roles[it] }) {
-            ImmersivePage.translate(indices.map { rows[it] }, cache, { request(role, it) },
-                keyAt = { keys[indices[it]] }) { i, value -> paint(indices[i], value) }
+        // Both reading sessions run on Main. Only engine calls leave that dispatcher.
+        // Deliver cached rows above before starting either worker.
+        val queue = work.sortedBy { it.priority }.iterator()
+        coroutineScope {
+            List(minOf(2, work.size)) {
+                async {
+                    // Stop scheduling new batches on a persistent outage. Keep good rows,
+                    // including cached ones, and let a later refresh retry missing rows.
+                    while (consecutiveFailures < 2 && queue.hasNext()) {
+                        try {
+                            run(queue.next())
+                        } catch (_: BlockFailure) {
+                            // Only an engine response may fail independently of the page.
+                        }
+                    }
+                }
+            }.awaitAll()
         }
+        val gaps = if (failure != null || deferred.isNotEmpty()) missingRows.filter {
+            pinned[it] == null && !cache.containsKey(keys[it])
+        } else emptyList()
+        incomplete = gaps.size
+        if (cache is ReadingCache) cache.failedKeys = gaps.mapTo(mutableSetOf()) { keys[it] }
+        if (!hasTranslation && !allowPanelRetry) failure?.let { throw it }
     }
 }

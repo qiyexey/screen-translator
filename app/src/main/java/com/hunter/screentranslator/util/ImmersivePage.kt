@@ -112,7 +112,8 @@ internal object ImmersivePage {
 
     fun select(
         nodes: List<RegionText>, width: Int, height: Int, target: String, skipSame: Boolean,
-        area: ReadingArea? = null, japaneseOcr: Boolean = false
+        area: ReadingArea? = null, japaneseOcr: Boolean = false, mixed: Boolean = false,
+        sources: MutableMap<RegionText, RegionText>? = null
     ): List<RegionText> {
         val kept = mutableListOf<RegionText>()
         val clipped = nodes.mapNotNull { n ->
@@ -124,7 +125,11 @@ internal object ImmersivePage {
             if (l >= r || t >= b || text.isEmpty() || text.length > 1600 ||
                 b - t > height * 0.85 || b - t < (n.bottom - n.top) * 0.85 ||
                 r - l < (n.right - n.left) * 0.85) null
-            else RegionText(text, l, t, r, b)
+            else RegionText(text, l, t, r, b).also { label ->
+                // Normalizing line breaks and clipping must not detach a visible label
+                // from its accessibility node. Repeated text can have different bounds.
+                sources?.putIfAbsent(label, n)
+            }
         }
         // Reserve even untranslated labels so a translated parent cannot cover them.
         for (n in clipped.sortedBy { (it.bottom - it.top).toLong() * (it.right - it.left) }) {
@@ -138,7 +143,8 @@ internal object ImmersivePage {
         return kept.sortedWith(compareBy({ it.top }, { it.left })).filter {
             val s = it.text
             if (area?.allows(it, width, height) == false || s.length > remaining || !s.any(Char::isLetter) || address.matches(s) ||
-                (skipSame && ScriptDetector.isAlreadyIn(s, target) && !(japaneseMenu && ScreenOcr.menuKanji(s)))) false
+                (skipSame && ScriptDetector.isAlreadyIn(s, target) && !(japaneseMenu && ScreenOcr.menuKanji(s)) &&
+                    !(mixed && MixedReading.split(s, target) != null))) false
             else {
                 remaining -= s.length
                 true
@@ -167,7 +173,7 @@ internal object ImmersivePage {
             translateRegionLines(batch, request) { i, value ->
                 coroutineContext.ensureActive()
                 val key = batch[i]
-                if (cache.size >= 256) cache.remove(cache.keys.first())
+                if (cache !is ReadingCache && cache.size >= 256) cache.remove(cache.keys.first())
                 missing.getValue(key).forEach {
                     cache[keyAt(it)] = value
                     show(it, value)

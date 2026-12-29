@@ -12,9 +12,11 @@ import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.suspendCoroutine
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * v1.11.0 端侧 OCR（拍照翻译用）。
@@ -36,7 +38,8 @@ object OcrEngine {
     private const val TAG = "ScreenTranslator"
 
     /** 一行识别结果：文本 + 在原图中的位置（供排版还原/框选使用） */
-    data class Line(val text: String, val box: Rect, val bubble: Bubble? = null)
+    data class Line(val text: String, val box: Rect, val bubble: Bubble? = null,
+                    val confidence: Float = 0f, val observations: Int = 1)
 
     /** Comic typesetting may use verified blank space beyond the original lettering. */
     data class Bubble(
@@ -214,7 +217,8 @@ object OcrEngine {
         }
         val split = h / 2
         val pad = h / 16
-        val lines = mutableListOf<Line>()
+        val originals = mutableMapOf<RegionText, Line>()
+        val tiles = mutableListOf<List<RegionText>>()
         for (top in listOf(0, split - pad)) {
             val tile = Bitmap.createBitmap(frame, 0, top, w, if (top == 0) split + pad else h - top)
             val rows = try {
@@ -222,18 +226,32 @@ object OcrEngine {
             } finally {
                 tile.recycle()
             }
-            for (row in rows) {
+            tiles.add(rows.map { row ->
                 val box = Rect(row.box).apply { offset(0, top) }
-                if ((top == 0) != (box.centerY() < split)) continue
-                if (top != 0 && box.top < split + pad && lines.any { other ->
-                        val overlap = Rect(box)
-                        overlap.intersect(other.box) && overlap.width() * overlap.height() >
-                            0.6f * minOf(box.width() * box.height(), other.box.width() * other.box.height())
-                    }) continue
-                lines.add(Line(row.text, box))
+                box.region(row.text).also { originals[it] = row.copy(box = box) }
+            })
+        }
+        val lines = joinTiles(tiles[0], tiles[1], split, pad).map(originals::getValue)
+        return refineSmallText(frame, source, lines)
+    }
+
+    // The two recognitions may disagree on which side of the seam a line belongs
+    // to, or one may miss it entirely. Prefer the primary side, then recover
+    // complete unmatched rows from the overlap. Never keep a cut edge.
+    internal fun joinTiles(upper: List<RegionText>, lower: List<RegionText>, split: Int, pad: Int): List<RegionText> {
+        val top = upper.filter { it.bottom < split + pad }
+        val bottom = lower.filter { it.top > split - pad }
+        fun first(r: RegionText) = r.top + r.bottom < split * 2
+        val kept = top.filterTo(mutableListOf(), ::first)
+        fun add(rows: List<RegionText>) {
+            for (row in rows) {
+                if (row.top >= split + pad || row.bottom <= split - pad || kept.none { it.substantialOverlap(row) }) kept.add(row)
             }
         }
-        return refineSmallText(frame, source, lines)
+        add(bottom.filterNot(::first))
+        add(top.filterNot(::first))
+        add(bottom.filter(::first))
+        return kept.sortedWith(compareBy({ it.top }, { it.left }))
     }
 
     private fun Rect.region(text: String) = RegionText(text, left, top, right, bottom)
@@ -304,7 +322,7 @@ object OcrEngine {
         val updated = lines.toMutableList()
         for ((i, entry) in candidates.withIndex()) {
             val text = refined[i]?.singleOrNull()?.text ?: continue
-            if (preferRefined(entry.value.text, text)) updated[entry.index] = entry.value.copy(text = text)
+            if (preferRefined(entry.value.text, text)) updated[entry.index] = entry.value.copy(text = text, confidence = 0f)
         }
         return updated
     }
@@ -336,42 +354,49 @@ object OcrEngine {
         bitmap: Bitmap,
         throwOnFailure: Boolean,
         splitColumns: Boolean
-    ): List<Line> =
-        suspendCancellableCoroutine { cont ->
-            val image = runCatching { InputImage.fromBitmap(bitmap, 0) }.getOrNull()
-            if (image == null) {
-                if (throwOnFailure) cont.resumeWithException(IllegalArgumentException("无法读取 OCR 图片"))
-                else cont.resume(emptyList())
-                return@suspendCancellableCoroutine
+    ): List<Line> {
+        val result = try {
+            val image = InputImage.fromBitmap(bitmap, 0)
+            awaitRecognition<com.google.mlkit.vision.text.Text> { finish ->
+                client.process(image).addOnCompleteListener { task ->
+                    if (task.isSuccessful) finish(Result.success(task.result))
+                    else finish(Result.failure(task.exception ?: IllegalStateException("OCR cancelled")))
+                }
             }
-            client.process(image)
-                .addOnSuccessListener { result ->
-                    val lines = ArrayList<Line>()
-                    for (block in result.textBlocks) {
-                        for (line in block.lines) {
-                            val box = line.boundingBox ?: continue
-                            val t = line.text
-                            if (t.isBlank()) continue
-                            if (splitColumns && line.elements.size > 1) {
-                                val words = line.elements.mapNotNull { word ->
-                                    word.boundingBox?.let { it.region(word.text) }
-                                }
-                                for (part in PdfLayout.columns(box.region(t), words)) {
-                                    lines.add(Line(part.text, Rect(part.left, part.top, part.right, part.bottom)))
-                                }
-                            } else lines.add(Line(t, box))
-                        }
-                    }
-                    if (cont.isActive) cont.resume(lines)
-                }
-                .addOnFailureListener { e ->
-                    Log.w(TAG, "端侧 OCR 失败: $e")
-                    if (cont.isActive) {
-                        if (throwOnFailure) cont.resumeWithException(e)
-                        else cont.resume(emptyList())
-                    }
-                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (throwOnFailure) throw e
+            Log.w(TAG, "OCR failed", e)
+            return emptyList()
         }
+        val lines = ArrayList<Line>()
+        for (block in result.textBlocks) {
+            for (line in block.lines) {
+                val box = line.boundingBox ?: continue
+                val t = line.text
+                if (t.isBlank()) continue
+                if (splitColumns && line.elements.size > 1) {
+                    val words = line.elements.mapNotNull { word ->
+                        word.boundingBox?.let { it.region(word.text) }
+                    }
+                    for (part in PdfLayout.columns(box.region(t), words)) {
+                        lines.add(Line(part.text, Rect(part.left, part.top, part.right, part.bottom), confidence = line.confidence))
+                    }
+                } else lines.add(Line(t, box, confidence = line.confidence))
+            }
+        }
+        return lines
+    }
+
+    // The recognizer still owns the input bitmap after its coroutine is cancelled.
+    // Wait for this single callback before callers can recycle it, then discard stale results.
+    internal suspend fun <T> awaitRecognition(start: ((Result<T>) -> Unit) -> Unit): T {
+        coroutineContext.ensureActive()
+        val result = suspendCoroutine<Result<T>> { continuation -> start { continuation.resume(it) } }
+        coroutineContext.ensureActive()
+        return result.getOrThrow()
+    }
 
     /**
      * 把识别结果拼成交给翻译引擎的纯文本。

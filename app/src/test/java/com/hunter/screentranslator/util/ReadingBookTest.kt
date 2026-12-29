@@ -34,6 +34,23 @@ class ReadingBookTest {
         } finally { file.delete() }
     }
 
+    @Test fun longBookRetainsEveryParagraphWhenPagingBackAndForth() {
+        val pages = mutableListOf<EpubLeaf>()
+        val paragraphs = List(2400) { "Paragraph $it " + "reading ".repeat(23) + "done." }
+        book(chapter = paragraphs.joinToString("", "<html><body>", "</body></html>") { "<p>$it</p>" },
+            layout = pages)
+        assertTrue(pages.size > 300)
+        assertEquals(paragraphs + "Last", pages.flatMap { it.lines })
+        val cached = LinkedHashMap<Int, String>(24, .75f, true)
+        for (index in pages.indices + pages.indices.reversed()) {
+            val leaf = pages[index]
+            val rendered = cached.getOrPut(index) { leaf.html(leaf.lines, emptyMap()) }
+            trimDocumentPages(cached, index, 20, 2_000_000) { it.length * 2L }
+            assertTrue(rendered.contains(leaf.lines.first()))
+            assertTrue(cached.size <= 20)
+        }
+    }
+
     @Test fun spineOrderAndNestedText() {
         assertEquals(listOf("First line.", "山川", "Last"), book())
     }

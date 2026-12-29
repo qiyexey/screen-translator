@@ -62,13 +62,13 @@ internal object PageText {
 
     suspend fun translate(
         lines: List<String>, translator: Translator, from: String, to: String,
-        cache: MutableMap<String, String>, batch: Boolean = true,
+        cache: MutableMap<MemoryKey, String>, batch: Boolean = true,
         comic: Boolean = false, publish: (Int, String) -> Unit = { _, _ -> }
     ): List<String> {
         val output = lines.toMutableList()
         val missing = linkedMapOf<String, MutableList<Int>>()
         for ((index, line) in lines.withIndex()) {
-            val hit = TranslationMemory.find(line, from, to) ?: cache[line]
+            val hit = TranslationMemory.find(line, from, to) ?: cache[MemoryKey(from, to, line)]
             if (hit != null) {
                 output[index] = hit
                 publish(index, hit)
@@ -84,7 +84,7 @@ internal object PageText {
             translateRegionLines(chunk, { text -> withContext(Dispatchers.IO) { translator.translate(text, to, from) } }) { i, translated ->
                 val text = chunk[i]
                 if (cache.size >= 400) cache.remove(cache.keys.first())
-                cache[text] = translated
+                cache[MemoryKey(from, to, text)] = translated
                 missing.getValue(text).forEach {
                     output[it] = translated
                     publish(it, translated)

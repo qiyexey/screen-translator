@@ -37,6 +37,9 @@ import com.hunter.screentranslator.util.ComicOcr
 import com.hunter.screentranslator.util.HistoryStore
 import com.hunter.screentranslator.util.PeekLineLayer
 import com.hunter.screentranslator.util.Speaker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,7 +107,6 @@ class ImageTranslateActivity : ThemedActivity() {
     private lateinit var resultBox: LinearLayout
 
     private var screenshot: Bitmap? = null
-    private var lastTranslated: String = ""
 
     /** 当前呈现模式：[MODE_OVERLAY] 原位覆盖 / [MODE_REGION] 框选 */
     private var mode = MODE_OVERLAY
@@ -145,6 +147,7 @@ class ImageTranslateActivity : ThemedActivity() {
     /** 相册选图与分享进来的图片共用（v1.29.0 抽出来） */
     private fun loadImageUri(uri: Uri) {
         val version = ++imageVersion
+        cancelRegion()
         tvStatus.text = getString(R.string.image_translate_t14)
         lifecycleScope.launch {
             val bmp = withContext(Dispatchers.IO) {
@@ -206,7 +209,7 @@ class ImageTranslateActivity : ThemedActivity() {
                     if (translated == null) getString(R.string.image_translate_t21)
                     else getString(R.string.image_translate_t22)
                 if (translated != null) {
-                    recordHistory(1)
+                    recordHistory(1, speak = false)
                     if (App.prefs.ttsAutoSpeak) {
                         Speaker.speakContent(this@ImageTranslateActivity, line.text, translated)
                     }
@@ -404,12 +407,11 @@ class ImageTranslateActivity : ThemedActivity() {
             iconPadding = dp(6)
             isEnabled = false
             setOnClickListener {
-                // v1.9.3：跟随「朗读内容」设置。图片翻译拿不到原文文字
-                //（源文字只在图里，没有 OCR），所以 source 传空 ——
-                // speakContent 会自动退化为只读译文，不会出现"读半句"。
-                if (lastTranslated.isNotBlank()) {
+                // Read current chips so manual comic edits are reflected immediately.
+                val translated = if (inlineMode) translatedLines() else tvResult.text.toString()
+                if (translated.isNotBlank()) {
                     Speaker.speakContent(
-                        this@ImageTranslateActivity, "", lastTranslated
+                        this@ImageTranslateActivity, "", translated
                     )
                 }
             }
@@ -480,6 +482,7 @@ class ImageTranslateActivity : ThemedActivity() {
      * 之前这段逻辑内联在 onActivityResult 里，两条路各写一遍必然会漂移。
      */
     private fun showBitmap(bmp: Bitmap) {
+        cancelRegion()
         screenshot = bmp
         emptyImage.visibility = View.GONE
         ivShot.setImageBitmap(bmp)
@@ -518,15 +521,26 @@ class ImageTranslateActivity : ThemedActivity() {
         btnMode.isEnabled = false
         btnPickGallery.isEnabled = false
         lifecycleScope.launch {
-            val scanned = withContext(Dispatchers.Default) {
-                if (comic) positionBubbles(frame, ComicOcr.read(frame, App.prefs.sourceLang))
-                else OcrEngine.recognizeFor(frame, App.prefs.sourceLang, OcrEngine.Script.CHINESE)
+            val scanned = try {
+                withContext(Dispatchers.Default) {
+                    if (comic) positionBubbles(frame, ComicOcr.read(frame, App.prefs.sourceLang))
+                    else OcrEngine.recognizeFor(frame, App.prefs.sourceLang, OcrEngine.Script.CHINESE)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (ovEngine.frame === frame) tvStatus.text = getString(R.string.image_error_detail,
+                    e.message ?: getString(R.string.translation_unknown_error))
+                return@launch
+            } finally {
+                if (ovEngine.frame === frame) {
+                    btnMode.isEnabled = true
+                    btnPickGallery.isEnabled = true
+                    progress.visibility = View.GONE
+                }
             }
             if (ovEngine.frame !== frame) return@launch
-            btnMode.isEnabled = true
-            btnPickGallery.isEnabled = true
             ovEngine.setLines(scanned)
-            progress.visibility = View.GONE
             lineLayer.invalidate()
 
             if (scanned.isEmpty()) {
@@ -539,15 +553,15 @@ class ImageTranslateActivity : ThemedActivity() {
     }
 
     /** 原位覆盖模式下的写历史：逐行译文按阅读顺序拼回一条，避免一张图刷出几十条 */
-    private fun recordHistory(okCount: Int) {
+    private fun translatedLines() = ovEngine.lines.indices.mapNotNull { ovEngine.translations[it] }.joinToString("\n")
+
+    private fun recordHistory(okCount: Int, speak: Boolean = true) {
         if (okCount <= 0) return
         val src = ovEngine.lines.indices.filter { ovEngine.translations.containsKey(it) }
             .joinToString("\n") { ovEngine.lines[it].text }
-        val dst = ovEngine.lines.indices.filter { ovEngine.translations.containsKey(it) }
-            .joinToString("\n") { ovEngine.translations[it] ?: "" }
+        val dst = translatedLines()
         if (dst.isBlank()) return
         // v1.29.2：覆盖模式的译文也交给「朗读译文」（原来只有框选会启用它，覆盖模式下一直是灰的）
-        lastTranslated = dst
         btnSpeak.isEnabled = true
         runCatching {
             HistoryStore.add(
@@ -558,7 +572,7 @@ class ImageTranslateActivity : ThemedActivity() {
                 engine = App.prefs.engine
             )
         }
-        if (App.prefs.ttsAutoSpeak) {
+        if (speak && App.prefs.ttsAutoSpeak) {
             Speaker.speakContent(this@ImageTranslateActivity, src, dst)
         }
     }
@@ -587,53 +601,57 @@ class ImageTranslateActivity : ThemedActivity() {
     }
 
     /** 当前引擎每秒可接受的一次图片翻译请求是否进行中 */
-    private var translating = false
+    private var regionJob: Job? = null
+    private val translating get() = regionJob?.isActive == true
+
+    private fun cancelRegion() {
+        regionJob?.cancel()
+        regionJob = null
+        if (!inlineMode) progress.visibility = View.GONE
+    }
 
     private fun translateBitmap(bmp: Bitmap, label: String) {
         if (translating) {
             toast(getString(R.string.image_translate_t08))
             return
         }
-        translating = true
+        btnSpeak.isEnabled = false
+        tvSource.visibility = View.GONE
+        tvResult.text = ""
         progress.visibility = View.VISIBLE
         tvStatus.text = getString(R.string.image_translating_label, label)
-
-        lifecycleScope.launch {
-            // 压缩成 JPEG 再上传：PNG 截图动辄数 MB，base64 后更大，可能超出请求体上限。
-            // 质量 85 + 最长边 1600px 是清晰度与体积的折中（文字仍清晰可辨）。
-            val bytes = withContext(Dispatchers.IO) { compressForUpload(bmp) }
-            if (bytes == null) {
-                translating = false
-                progress.visibility = View.GONE
-                tvStatus.text = getString(R.string.image_translate_t01)
-                return@launch
-            }
-
-            val translator = TranslatorFactory.current()
-            val engine = TranslationEngine.fromKey(App.prefs.engine)
-            val result = if (App.prefs.acceptsImage(engine)) {
-                translator.translateImage(bytes, "image/jpeg", App.prefs.targetLang, null, App.prefs.sourceLang)
-            } else {
-                // 引擎只能翻文字 → 在本机把图上的日文认出来，再走文本翻译。
-                // 识别不花钱、不联网、图片不出设备；只有认出的文字发给引擎。
-                tvStatus.text = getString(R.string.image_translate_t05)
-                val lines = runCatching {
-                    withContext(Dispatchers.IO) { OcrEngine.recognizeFor(bmp, App.prefs.sourceLang) }
-                }.getOrElse { emptyList() }
-                val src = OcrEngine.toPlainText(lines)
-                if (src.isBlank()) {
-                    Result.failure(RuntimeException("本机没认出文字（换个引擎，或框得更准些）"))
+        regionJob = lifecycleScope.launch {
+            val target = App.prefs.targetLang
+            val source = App.prefs.sourceLang
+            val key = App.prefs.engine
+            val result = try {
+                val translator = TranslatorFactory.current()
+                if (App.prefs.acceptsImage(TranslationEngine.fromKey(key))) {
+                    val bytes = withContext(Dispatchers.IO) { compressForUpload(bmp) }
+                        ?: error(getString(R.string.image_translate_t01))
+                    translator.translateImage(bytes, "image/jpeg", target, null, sourceLang = source)
                 } else {
-                    tvStatus.text = getString(R.string.image_recognized_lines, lines.size)
-                    translator.translate(src, App.prefs.targetLang, App.prefs.sourceLang)
+                    tvStatus.text = getString(R.string.image_translate_t05)
+                    val lines = withContext(Dispatchers.IO) { OcrEngine.recognizeFor(bmp, source) }
+                    val src = OcrEngine.toPlainText(lines)
+                    if (src.isBlank()) {
+                        Result.failure(RuntimeException("本机没认出文字（换个引擎，或框得更准些）"))
+                    } else {
+                        tvStatus.text = getString(R.string.image_recognized_lines, lines.size)
+                        translator.translate(src, target, sourceLang = source)
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                if (coroutineContext[Job]?.isActive == true) progress.visibility = View.GONE
             }
-
-            translating = false
-            progress.visibility = View.GONE
+            // Some engines return a failure instead of propagating cancellation.
+            ensureActive()
             result.fold(
                 onSuccess = { out ->
-                    lastTranslated = out
                     resultBox.visibility = View.VISIBLE
                     tvSource.visibility = View.VISIBLE
                     tvSource.text = getString(R.string.image_translated_label, label)
@@ -646,8 +664,8 @@ class ImageTranslateActivity : ThemedActivity() {
                             source = "",
                             translated = out,
                             mode = "🖼 图片($label)",
-                            targetLang = App.prefs.targetLang,
-                            engine = App.prefs.engine
+                            targetLang = target,
+                            engine = key
                         )
                     }
                     if (App.prefs.ttsAutoSpeak && out.isNotBlank()) {
@@ -678,13 +696,17 @@ class ImageTranslateActivity : ThemedActivity() {
             src
         }
         ByteArrayOutputStream().use { bos ->
-            target.compress(Bitmap.CompressFormat.JPEG, 85, bos)
-            if (target !== src) target.recycle()
-            bos.toByteArray()
+            try {
+                check(target.compress(Bitmap.CompressFormat.JPEG, 85, bos))
+                bos.toByteArray()
+            } finally {
+                if (target !== src) target.recycle()
+            }
         }
     }.getOrNull()
 
     override fun onDestroy() {
+        cancelRegion()
         ovEngine.setFrame(null)
         // A local OCR task may still be reading this frame when the activity closes.
         screenshot = null

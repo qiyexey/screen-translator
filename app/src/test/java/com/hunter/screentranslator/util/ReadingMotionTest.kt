@@ -1,11 +1,74 @@
 package com.hunter.screentranslator.util
 
+import com.hunter.screentranslator.overlay.fitsInlineHeight
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.coroutines.runBlocking
 
 class ReadingMotionTest {
+    @Test fun refreshOnlyOnceAcrossMissingAndBlankFrames() {
+        val startup = ReadingStartup()
+        assertFalse(startup.missing(1199))
+        assertTrue(startup.missing(1200))
+        assertFalse(startup.missing(5000))
+        assertFalse(startup.scanned(empty = true, uniform = true))
+        val resumed = ReadingStartup()
+        assertTrue(resumed.scanned(empty = true, uniform = true))
+        assertFalse(resumed.missing(2000))
+    }
+
+    @Test fun neverReconnectForNormalPagesOrAfterPublishing() {
+        for (empty in listOf(true, false)) {
+            val startup = ReadingStartup()
+            assertFalse(startup.scanned(empty, uniform = !empty))
+            assertFalse(startup.missing(5000))
+            assertFalse(startup.scanned(empty = true, uniform = true))
+        }
+    }
+
+    @Test fun compactOcrLinesSurviveButClippedSliversDoNot() {
+        assertTrue(fitsInlineHeight(true, 21, 21, 30))
+        assertFalse(fitsInlineHeight(true, 32, 21, 30))
+        assertFalse(fitsInlineHeight(true, 9, 9, 30))
+        assertFalse(fitsInlineHeight(false, 21, 21, 30))
+        assertTrue(fitsInlineHeight(false, 30, 30, 30))
+    }
+
+    @Test fun emptyScanRetriesTwiceThenRequiresFreshBuffer() {
+        val motion = ReadingMotion()
+        motion.observe(frame(), 0)
+        motion.emptyScan(400)
+        assertFalse(motion.ready(1399))
+        assertTrue(motion.ready(1400))
+        motion.emptyScan(1500)
+        assertFalse(motion.ready(4499))
+        assertTrue(motion.ready(4500))
+        motion.emptyScan(4600)
+        assertFalse(motion.ready(13000))
+        assertFalse(motion.observe(frame(), 13001))
+        assertTrue(motion.ready(13001))
+        motion.published(null)
+        assertFalse(motion.ready(30000))
+    }
+
+    @Test fun movementOverridesEmptyBackoff() {
+        val motion = ReadingMotion()
+        motion.observe(frame(), 0)
+        motion.emptyScan(400)
+        assertTrue(motion.observe(frame(4), 500))
+        assertFalse(motion.ready(799))
+        assertTrue(motion.ready(800))
+        motion.emptyScan(900)
+        motion.awaitOriginal()
+        assertFalse(motion.ready(6000))
+    }
+
+    @Test fun uniformCaptureDiagnosticDetectsContrast() {
+        assertTrue(ReadingProbe.sample(80, 130) { IntArray(80) }.nearlyUniform())
+        assertFalse(ReadingProbe.sample(80, 130) { y -> IntArray(80) { if (y < 50) 0 else 0xffffff } }.nearlyUniform())
+    }
+
     @Test fun slowBackgroundChangesDoNotBlinkTheWholeDisplay() = runBlocking {
         val masks = listOf(RegionText("", 0, 20, 96, 32))
         val guard = CoverMotion(scene(0xffffff), masks, 0)
@@ -163,5 +226,18 @@ class ReadingMotionTest {
         val cursor = ReadingProbe.sample(80, 130) { y -> IntArray(80) { if (it == 6 && y in 20..30) 0xffffff else 0 } }
         assertFalse(blank.differs(cursor))
         assertTrue(frame().differs(frame(width = 81)))
+    }
+
+    @Test fun captionDuringPublicationIsNotLostWhenSingleAppBecomesStatic() {
+        val motion = ReadingMotion()
+        motion.observe(scene(), 0)
+        val caption = scene(effect = 0xffffff)
+        motion.publishedFrame(caption, includesOverlay = false, now = 480)
+        assertFalse(motion.observe(null, 660))
+        assertTrue(motion.ready(780))
+        motion.publishedFrame(null, includesOverlay = false, now = 1000)
+        assertFalse(motion.ready(1600))
+        motion.publishedFrame(scene(title = 0xffffff), includesOverlay = true, now = 1900)
+        assertFalse(motion.ready(2600))
     }
 }

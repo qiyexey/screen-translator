@@ -80,8 +80,8 @@ class ScreenReaderService : AccessibilityService() {
     private var lastClipText: String? = null
 
     private val immersive by lazy {
-        ImmersiveSession(this, scope, {
-            if (ReadingMode.effective == ReadingMode.STANDARD && Build.VERSION.SDK_INT >= 30) captureScreen() else null
+        ImmersiveSession(this, scope, { window ->
+            if (ReadingMode.effective == ReadingMode.STANDARD && Build.VERSION.SDK_INT >= 30) captureScreen(window) else null
         })
     }
 
@@ -638,29 +638,28 @@ class ScreenReaderService : AccessibilityService() {
     /** 无障碍截屏，转成可读写的软件位图；失败返回 null */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
-    private suspend fun captureScreen(): Bitmap? = suspendCancellableCoroutine { cont ->
+    private suspend fun captureScreen(window: Int? = null): Bitmap? = suspendCancellableCoroutine { cont ->
         runCatching {
-            takeScreenshot(
-                android.view.Display.DEFAULT_DISPLAY,
-                mainExecutor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(result: ScreenshotResult) {
-                        val buffer = result.hardwareBuffer
-                        val bmp = runCatching {
-                            Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                                // 硬件位图不能直接给 createBitmap 裁切 / OCR 读像素，拷一份软件位图
-                                ?.let { hw -> hw.copy(Bitmap.Config.ARGB_8888, false).also { hw.recycle() } }
-                        }.getOrNull()
-                        buffer.close()
-                        cont.resume(bmp) { _, bitmap, _ -> bitmap?.recycle() }
-                    }
-
-                    override fun onFailure(errorCode: Int) {
-                        Log.w(TAG, "[框选] 无障碍截屏失败 errorCode=$errorCode")
-                        if (cont.isActive) cont.resume(null)
-                    }
+            val callback = object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val buffer = result.hardwareBuffer
+                    val bmp = runCatching {
+                        Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                            // 硬件位图不能直接给 createBitmap 裁切 / OCR 读像素，拷一份软件位图
+                            ?.let { hw -> hw.copy(Bitmap.Config.ARGB_8888, false).also { hw.recycle() } }
+                    }.getOrNull()
+                    buffer.close()
+                    cont.resume(bmp) { _, bitmap, _ -> bitmap?.recycle() }
                 }
-            )
+
+                override fun onFailure(errorCode: Int) {
+                    Log.w(TAG, "[框选] 无障碍截屏失败 errorCode=$errorCode")
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+            if (window == null) takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, callback)
+            else if (Build.VERSION.SDK_INT >= 34) takeScreenshotOfWindow(window, mainExecutor, callback)
+            else cont.resume(null)
         }.onFailure {
             Log.w(TAG, "[框选] 无障碍截屏异常: $it")
             if (cont.isActive) cont.resume(null)

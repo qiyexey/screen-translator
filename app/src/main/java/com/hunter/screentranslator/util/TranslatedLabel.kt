@@ -72,12 +72,18 @@ internal fun Bitmap?.appearance(
     val surface = if (inspect) ReadingSurface.inspect(pixels, w, base, immersive) else null
     val sampled = surface?.ink ?: base
     val ink = sampled.forOpacity(alpha)
-    val paper = if (alpha < 1f) {
-        ink.compensate(pixels, w, alpha, surface?.paper)
-        pixels
+    val restored = if (immersive && inspect) {
+        ReadingBlend.glossy(pixels, w, ink) ?: ReadingBlend.shaded(pixels, w, ink)
+            ?: ReadingBlend.horizontal(pixels, w, ink) ?: surface?.paper
     } else surface?.paper
+    val type = surface?.type ?: sourceType(box, base)
+    val outline = if (immersive && inspect && type != null) ReadingBlend.outline(pixels, w, ink) else null
+    val paper = if (alpha < 1f) {
+        ink.compensate(pixels, w, alpha, restored)
+        pixels
+    } else restored
     val fill = paper?.let { Bitmap.createBitmap(it, w, h, Bitmap.Config.ARGB_8888) }
-    return LineAppearance(ink, surface?.type ?: sourceType(box, base), fill)
+    return LineAppearance(ink, if (outline == null) type else type?.copy(outlineColor = outline), fill)
 }
 
 /** Only extend into a verified flat strip. Never sample beyond the image or a known neighbour. */
@@ -107,6 +113,7 @@ internal class TranslatedLabel(
 ) : AppCompatTextView(context) {
     constructor(context: Context) : this(context, "", OverlayInk.fallback, 16)
 
+    private val outlineColor = source?.outlineColor?.takeIf { style.paper == Paper.AUTO }
     private val density = resources.displayMetrics.density
     private val minPx = minOf(9 * density, sourceHeight * 0.65f).roundToInt().coerceAtLeast(1)
     private val maxPx = (readingSize?.toFloat() ?: minOf(source?.size?.toFloat() ?: (sourceHeight * 0.80f), 28 * density))
@@ -115,12 +122,20 @@ internal class TranslatedLabel(
     init {
         text = if (style.paired && !button && original.isNotBlank() && sourceHeight >= 36 * density)
             "$original\n$translation" else translation
-        gravity = Gravity.CENTER_VERTICAL or if (centered || button) Gravity.CENTER_HORIZONTAL else Gravity.START
+        val right = source?.alignRight == true && !centered && !button
+        val paragraph = (source?.lineCount ?: 1) >= 3 && !centered && !button
+        val vertical = if (paragraph) Gravity.TOP else Gravity.CENTER_VERTICAL
+        gravity = vertical or when {
+            centered || button -> Gravity.CENTER_HORIZONTAL
+            right -> Gravity.END
+            else -> Gravity.START
+        }
         includeFontPadding = false
         setTextSize(TypedValue.COMPLEX_UNIT_PX, maxPx.toFloat())
         if (source != null) {
             setLineSpacing(0f, source.spacing)
-            if (!centered && !button) setPaddingRelative(source.inset, 0, 0, 0)
+            if (right) setPaddingRelative(0, 0, source.inset, 0)
+            else if (!centered && !button) setPaddingRelative(source.inset, 0, 0, 0)
         }
         if ((role == ReadingRole.BODY || role == ReadingRole.STORY) && source == null && sourceHeight > 42 * density) setLineSpacing(0f, 1.08f)
         if (role == ReadingRole.MESSAGE && !centered && !button && (source?.inset ?: 0) == 0) {
@@ -150,6 +165,33 @@ internal class TranslatedLabel(
             setShadowLayer(.75f * density, 0f, .35f * density, 0x99000000.toInt())
         }
         background.alpha = style.opacity * 255 / 100
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val edge = outlineColor
+        val block = layout
+        if (edge != null && block != null && block.lineCount > 0) {
+            val state = canvas.save()
+            val color = paint.color
+            val style = paint.style
+            val join = paint.strokeJoin
+            val width = paint.strokeWidth
+            try {
+                canvas.translate(compoundPaddingLeft.toFloat(), (baseline - block.getLineBaseline(0)).toFloat())
+                paint.style = Paint.Style.STROKE
+                paint.strokeJoin = Paint.Join.ROUND
+                paint.strokeWidth = (textSize * .11f).coerceIn(1f, 2.5f * density)
+                paint.color = edge
+                block.draw(canvas)
+            } finally {
+                paint.color = color
+                paint.style = style
+                paint.strokeJoin = join
+                paint.strokeWidth = width
+                canvas.restoreToCount(state)
+            }
+        }
+        super.onDraw(canvas)
     }
 
     fun applyInk(ink: OverlayInk, fill: Bitmap?) {
@@ -186,6 +228,28 @@ internal class TranslatedLabel(
             .setLineSpacing(0f, lineSpacingMultiplier).setIncludePad(false).build()
         if (layout.height > height || (role == ReadingRole.HEADING && layout.lineCount > 2) ||
             layout.lineCount > (height / (minPx * 1.15f)).toInt()) text = translation
+    }
+
+    /** Preserve the measured type size before reducing it. Keep manual spacing intact. */
+    fun fitInline(width: Int, height: Int) {
+        fitPair(width, height)
+        val available = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        if (text.length in 2..1600 && text.toString() == translation) {
+            val single = paint.measureText(translation)
+            if (single > available && !button && role != ReadingRole.BUTTON &&
+                height >= maxPx * 1.9f && style.spacing == 100 && lineSpacingMultiplier > 1f) {
+                val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, paint, available)
+                    .setBreakStrategy(breakStrategy).setIncludePad(false).build()
+                val spacing = ReadingFit.spacing(lineSpacingMultiplier, height, layout.height, layout.lineCount)
+                if (spacing < lineSpacingMultiplier) setLineSpacing(0f, spacing)
+            }
+            if (single > available && height < maxPx * 1.9f && text.length in 3..60 &&
+                translation.all { it.code in 32..126 || it in '一'..'鿿' || it in 'ぁ'..'ヿ' }) {
+                val tracking = (available - single) / (maxPx * (text.length - 1))
+                if (tracking >= -.035f) letterSpacing = tracking
+            }
+        }
+        fit(height)
     }
 
     fun fit(heightPx: Int, lines: Int = Int.MAX_VALUE) {

@@ -120,6 +120,12 @@ internal class ReadingPanel(
     private fun compare() {
         body.removeAllViews()
         scroll.scrollTo(0, 0)
+        if (cover.incomplete > 0) {
+            body.actions("重试未译的 ${cover.incomplete} 行" to {
+                (cache as? com.hunter.screentranslator.util.ReadingCache)?.retryMissing = true
+                finish()
+            })
+        }
         body.actions("只翻选区" to { select(false) }, "排除区域" to { select(true) }, "整屏" to { finish(null) })
         val mode = when (area?.exclude) {
             true -> "已排除选区"
@@ -133,7 +139,8 @@ internal class ReadingPanel(
             stop()
             com.hunter.screentranslator.service.ScreenReaderService.instance?.editDraft()
         }, "结束沉浸翻译" to { close(); stop() })
-        if (rows.isEmpty()) body.addView(label("暂无译文，回到页面等翻译完成后再打开。", 14, muted))
+        if (rows.isEmpty() && cover.incomplete > 0) body.addView(label("未收到译文，请检查网络和翻译引擎后重试。", 14, muted))
+        else if (rows.isEmpty()) body.addView(label("暂无译文，回到页面等翻译完成后再打开。", 14, muted))
         else body.addView(label("当前画面 · 点一句可纠错、复制、朗读或重译", 13, accent))
         for ((line, value) in rows) {
             val block = column()
@@ -360,6 +367,7 @@ internal class ReadingPanel(
     }
 
     private fun finish(next: ReadingArea? = area) {
+        (cache as? com.hunter.screentranslator.util.ReadingCache)?.returning = next == area
         close()
         resume(next)
     }

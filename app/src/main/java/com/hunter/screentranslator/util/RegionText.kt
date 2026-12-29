@@ -12,7 +12,7 @@ internal data class RegionText(val text: String, val left: Int, val top: Int, va
     private fun area() = (right - left).toLong() * (bottom - top)
 
     // 同一文本的父子节点、OCR 紧框和控件宽框，只要较小框大半重合就视为同一处。
-    private fun overlaps(other: RegionText): Boolean {
+    internal fun substantialOverlap(other: RegionText): Boolean {
         val w = minOf(right, other.right) - maxOf(left, other.left)
         val h = minOf(bottom, other.bottom) - maxOf(top, other.top)
         return w > 0 && h > 0 && w.toLong() * h >= minOf(area(), other.area()) * 0.6
@@ -22,10 +22,10 @@ internal data class RegionText(val text: String, val left: Int, val top: Int, va
         fun merge(nodes: List<RegionText>, ocr: List<RegionText>): List<RegionText> {
             val kept = mutableListOf<RegionText>()
             for (node in nodes.sortedBy { it.area() }) {
-                if (kept.none { it.text == node.text && it.overlaps(node) }) kept.add(node)
+                if (kept.none { it.text == node.text && it.substantialOverlap(node) }) kept.add(node)
             }
             // 优先保留无障碍原文，避免识别误差导致同一行被盖两次。
-            val extra = ocr.filter { line -> kept.none { it.overlaps(line) } }
+            val extra = ocr.filter { line -> kept.none { it.substantialOverlap(line) } }
             return (kept + extra).sortedWith(compareBy({ it.top }, { it.left }))
         }
     }

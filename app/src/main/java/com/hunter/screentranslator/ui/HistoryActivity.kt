@@ -7,9 +7,13 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.widget.addTextChangedListener
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
 import com.hunter.screentranslator.App
 import com.hunter.screentranslator.R
 import com.hunter.screentranslator.databinding.ActivityHistoryBinding
@@ -18,20 +22,27 @@ import com.hunter.screentranslator.util.EdgeToEdge
 import com.hunter.screentranslator.util.HistoryStore
 import com.hunter.screentranslator.util.Speaker
 
-/**
- * v1.8.0 翻译历史。
- *
- * v1.29.0：界面从「Kotlin 里拼 View」改成 XML + M3，与其它二级页同一套结构
- * （TopAppBar + 分隔线 + 卡片）。原来这页没有返回栏、用原生灰按钮、卡片底色
- * 写死白色，是全 App 唯一一个和整体风格脱节、且深色模式下看不清的页面。
- *
- * 列表仍用 NestedScrollView + 逐条 inflate 而非 RecyclerView：上限 500 条、
- * 且屏幕翻译的历史是"回看最近几条"的用法，为一屏列表引入 Adapter/ViewHolder
- * 样板不划算。若日后要支持上千条或复杂过滤，再换 RecyclerView 更合适。
- */
 class HistoryActivity : BaseActivity() {
 
     private lateinit var b: ActivityHistoryBinding
+    private val history = HistoryAdapter()
+
+    private class Row(val binding: ItemHistoryBinding) : RecyclerView.ViewHolder(binding.root)
+
+    private inner class HistoryAdapter : ListAdapter<HistoryStore.Item, Row>(
+        object : DiffUtil.ItemCallback<HistoryStore.Item>() {
+            override fun areItemsTheSame(oldItem: HistoryStore.Item, newItem: HistoryStore.Item) =
+                oldItem.id == newItem.id
+            override fun areContentsTheSame(oldItem: HistoryStore.Item, newItem: HistoryStore.Item) =
+                oldItem == newItem
+        }
+    ) {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+            Row(ItemHistoryBinding.inflate(layoutInflater, parent, false))
+
+        override fun onBindViewHolder(holder: Row, position: Int) =
+            bindItem(holder.binding, getItem(position))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,13 +59,14 @@ class HistoryActivity : BaseActivity() {
                 else -> false
             }
         }
-        b.etSearch.addTextChangedListener { refresh() }
-        b.chipFavorites.setOnCheckedChangeListener { _, _ -> refresh() }
+        b.listBox.adapter = history
+        b.etSearch.addTextChangedListener { refresh(resetPosition = true) }
+        b.chipFavorites.setOnCheckedChangeListener { _, _ -> refresh(resetPosition = true) }
 
         refresh()
     }
 
-    private fun refresh() {
+    private fun refresh(resetPosition: Boolean = false) {
         val keyword = b.etSearch.text?.toString().orEmpty()
         val onlyFavorites = b.chipFavorites.isChecked
         val items = if (onlyFavorites) {
@@ -63,10 +75,12 @@ class HistoryActivity : BaseActivity() {
             HistoryStore.search(keyword)
         }
 
-        b.listBox.removeAllViews()
+        history.submitList(items) {
+            if (resetPosition && items.isNotEmpty()) b.listBox.scrollToPosition(0)
+        }
         val empty = items.isEmpty()
         b.tvEmpty.visibility = if (empty) View.VISIBLE else View.GONE
-        b.scroll.visibility = if (empty) View.GONE else View.VISIBLE
+        b.listBox.visibility = if (empty) View.GONE else View.VISIBLE
         b.tvCount.visibility = if (empty) View.GONE else View.VISIBLE
         if (empty) {
             b.tvEmpty.text = when {
@@ -76,13 +90,14 @@ class HistoryActivity : BaseActivity() {
             }
             return
         }
-        b.tvCount.text = getString(R.string.history_count, items.size)
-        items.forEach { b.listBox.addView(buildItem(it)) }
+        b.tvCount.text = if (onlyFavorites || keyword.isNotBlank()) getString(R.string.history_count, items.size)
+        else {
+            val saved = items.count { it.favorite }
+            getString(R.string.history_capacity, items.size - saved, saved)
+        }
     }
 
-    private fun buildItem(item: HistoryStore.Item): View {
-        val v = ItemHistoryBinding.inflate(layoutInflater, b.listBox, false)
-
+    private fun bindItem(v: ItemHistoryBinding, item: HistoryStore.Item) {
         v.tvMeta.text = getString(R.string.history_meta, item.timeText(), item.mode)
         bindStar(v, item.favorite)
         v.btnStar.setOnClickListener {
@@ -117,7 +132,6 @@ class HistoryActivity : BaseActivity() {
             HistoryStore.delete(item.id)
             refresh()
         }
-        return v.root
     }
 
     private fun bindStar(v: ItemHistoryBinding, favorite: Boolean) {

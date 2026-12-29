@@ -34,7 +34,7 @@ import android.widget.TextView
 class RegionCoverView(
     ctx: Context,
     private val immersive: Boolean = false,
-    projection: Boolean = false,
+    private val projection: Boolean = false,
     private val onDismiss: () -> Unit
 ) : FrameLayout(ctx) {
     constructor(context: Context) : this(context, false, false, {})
@@ -174,6 +174,18 @@ class RegionCoverView(
 
     internal fun retainedLine(index: Int): Line? = if (chips.containsKey(index)) lines[index] else null
 
+    /** Exact screen bounds requested by showInline, before the next layout pass. */
+    internal fun pendingChipBounds(index: Int): Rect? {
+        val params = chips[index]?.layoutParams as? LayoutParams ?: return null
+        val origin = IntArray(2)
+        getLocationOnScreen(origin)
+        val left = origin[0] + if (layoutDirection == LAYOUT_DIRECTION_RTL) {
+            width - params.marginStart - params.width
+        } else params.marginStart
+        val top = origin[1] + params.topMargin
+        return Rect(left, top, left + params.width, top + params.height)
+    }
+
     /** The measured label may use only part of the expansion space beside the source. */
     internal fun visibleChipBounds(index: Int): Rect? {
         val chip = chips[index] ?: return null
@@ -195,6 +207,15 @@ class RegionCoverView(
     }
 
     val hasTranslations: Boolean get() = chips.isNotEmpty()
+    internal var incomplete = 0
+        private set
+
+    internal fun updateIncomplete(count: Int) {
+        val notify = count > 0 && incomplete == 0
+        incomplete = count
+        if (notify) android.widget.Toast.makeText(context,
+            "有 $count 行未翻译，双击悬浮球可重试", android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     /** 把第 [index] 行的译文盖上去 */
     fun showChip(index: Int, translated: String) {
@@ -228,13 +249,13 @@ class RegionCoverView(
         val origin = IntArray(2)
         getLocationOnScreen(origin)
         val box = Rect(line.box).apply { offset(-origin[0], -origin[1]) }
-        if (!box.intersect(0, 0, width, height) || box.height() < dp(10) || box.width() < dp(10)) return
+        if (!box.intersect(0, 0, width, height) || box.width() < dp(10)) return
+        if (!fitsInlineHeight(projection, line.box.height(), box.height(), dp(10))) return
         val chip = TranslatedLabel(context, translated, line.ink, box.height(), line.centered, line.button,
             line.fill, line.source, line.role, readingStyle, line.original, line.readingSize)
         chip.visibility = if (peeking) INVISIBLE else VISIBLE
         box.right += chip.extraWidth(minOf(line.extra, width - box.right), box.width())
-        chip.fitPair(box.width(), box.height())
-        chip.fit(box.height())
+        chip.fitInline(box.width(), box.height())
         chips.remove(index)?.let { removeView(it) }
         chips[index] = chip
         addView(chip, LayoutParams(box.width(), box.height(), Gravity.TOP or Gravity.START).apply {
@@ -320,3 +341,7 @@ class RegionCoverView(
         TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics
     )
 }
+
+// OCR bounds hug glyphs. A fully visible small line is not a clipped control.
+internal fun fitsInlineHeight(projection: Boolean, original: Int, visible: Int, minimum: Int): Boolean =
+    visible >= minimum || (projection && visible >= maxOf(6, minimum / 2) && visible * 10 >= original * 9)

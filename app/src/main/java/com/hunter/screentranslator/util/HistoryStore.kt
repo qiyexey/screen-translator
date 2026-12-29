@@ -18,7 +18,7 @@ import java.util.Locale
  * - **内存缓存 + 懒加载**：列表页与落库都从内存读，避免每次滑动都读磁盘。
  * - **写入用单线程 executor 串行化**：多个入口（无障碍事件、语音、图片）可能同时落库，
  *   串行写避免并发覆盖导致数据丢失。
- * - **条数上限自动裁剪**：超出 MAX_ITEMS 时丢弃最旧的，防止文件无限增长。
+ * - 最近记录与主动收藏独立计数，自动保存的普通记录最多 500 条。
  */
 object HistoryStore {
 
@@ -143,16 +143,15 @@ object HistoryStore {
                     favorite = false
                 )
             )
-            if (list.size > MAX_ITEMS) {
-                // 裁剪时保留收藏项：从尾部移除未收藏的
-                var i = list.size - 1
-                while (list.size > MAX_ITEMS && i >= 0) {
-                    if (!list[i].favorite) list.removeAt(i)
-                    i--
-                }
-            }
+            trimRecent(list)
             persistLocked(list)
         }
+    }
+
+    internal fun trimRecent(list: MutableList<Item>) {
+        if (list.size <= MAX_ITEMS) return
+        var recent = 0
+        list.removeAll { !it.favorite && ++recent > MAX_ITEMS }
     }
 
     fun delete(id: Long) {
@@ -192,14 +191,18 @@ object HistoryStore {
         }
     }
 
-    /**
-     * 落盘。在调用方持有锁的前提下把当前列表快照丢给 IO 线程异步写，
-     * 避免在主线程做文件 IO（落库点可能在无障碍事件回调里）。
-     */
+    private var writeQueued = false
+
+    // Snapshot on the writer. Changes during I/O schedule one follow-up write.
     private fun persistLocked(list: List<Item>) {
-        val snapshot = list.toList()
         val f = storageFile ?: return
+        if (writeQueued) return
+        writeQueued = true
         io.execute {
+            val snapshot = synchronized(this) {
+                writeQueued = false
+                list.toList()
+            }
             runCatching {
                 val arr = JSONArray()
                 snapshot.forEach { it0 ->

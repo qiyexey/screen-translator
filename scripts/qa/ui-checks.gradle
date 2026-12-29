@@ -1,0 +1,15 @@
+// Optional JVM screen checks. This init script does not change the APK or normal unit tests.
+beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.android.testOptions.unitTests.includeAndroidResources = true
+            project.android.sourceSets.test.java.srcDir(project.file("src/uiTest/java"))
+            project.dependencies.add("testImplementation", "org.robolectric:robolectric:4.14.1")
+            project.tasks.withType(Test).configureEach {
+                maxHeapSize = "2g"
+                systemProperty "robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2"
+                testLogging.exceptionFormat = "full"
+            }
+        }
+    }
+}

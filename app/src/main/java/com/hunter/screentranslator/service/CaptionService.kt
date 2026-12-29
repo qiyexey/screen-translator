@@ -35,18 +35,35 @@ import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.api.WhisperClient
 import com.hunter.screentranslator.util.Experience
 import com.hunter.screentranslator.util.SubtitleTrack
+import com.hunter.screentranslator.util.captionText
 import com.hunter.screentranslator.util.WavUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Single producer. Live audio favours freshness, the final segment waits for room. */
+internal class CaptionQueue<T : Any>(private val dropped: () -> Unit) {
+    private val channel = Channel<T>(2)
+    operator fun iterator() = channel.iterator()
+    fun offer(value: T) {
+        val first = channel.trySend(value)
+        if (first.isSuccess || first.isClosed) return
+        if (channel.tryReceive().isSuccess) dropped()
+        channel.trySend(value)
+    }
+    suspend fun finish(tail: T?) {
+        if (tail != null) channel.send(tail)
+        channel.close()
+    }
+    fun cancel() = channel.cancel()
+}
 
 class CaptionService : Service() {
     companion object {
@@ -54,20 +71,30 @@ class CaptionService : Service() {
         internal val observing: kotlinx.coroutines.flow.StateFlow<Boolean> = state
         val running get() = state.value
         internal val track = SubtitleTrack()
+        internal val draining = kotlinx.coroutines.flow.MutableStateFlow(false)
+        internal val skipped = kotlinx.coroutines.flow.MutableStateFlow(0)
         private const val RATE = 16000
         private const val CHANNEL = "live_subtitle"
     }
 
     private data class Segment(val pcm: ByteArray, val end: Long)
     private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val audio = Channel<Segment>(2, BufferOverflow.DROP_OLDEST)
+    @Volatile private var ending = false
+    private val audio = CaptionQueue<Segment> {
+        jobs.launch(Dispatchers.Main) {
+            val count = skipped.value + 1
+            skipped.value = count
+            if (count == 1) Toast.makeText(this@CaptionService,
+                getString(R.string.caption_dropped, count), Toast.LENGTH_SHORT).show()
+        }
+    }
     private var projection: MediaProjection? = null
     private var input: AudioRecord? = null
     private var label: TextView? = null
     private val wm by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
     private val hide = Runnable { label?.visibility = android.view.View.INVISIBLE }
     private val callback = object : MediaProjection.Callback() {
-        override fun onStop() { stopSelf() }
+        override fun onStop() { if (!ending) stopSelf() }
     }
 
     override fun onBind(intent: Intent?) = null
@@ -75,6 +102,16 @@ class CaptionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "end" || intent == null) {
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent.action == "drain") {
+            if (!running) stopSelf()
+            else if (!ending) {
+                ending = true
+                draining.value = true
+                runCatching { input?.stop() }
+                runCatching { projection?.stop() }
+            }
             return START_NOT_STICKY
         }
         if (running) return START_NOT_STICKY
@@ -128,6 +165,7 @@ class CaptionService : Service() {
             check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             display()
             track.clear()
+            skipped.value = 0
             state.value = true
             capture(record)
             transcribe()
@@ -166,20 +204,30 @@ class CaptionService : Service() {
 
     private fun capture(record: AudioRecord) = jobs.launch {
         var bytes = 0L
-        val split = AudioSegmenter(RATE, 4500) { audio.trySend(Segment(it, bytes * 500 / RATE)) }
+        var flushing = false
+        var tail: Segment? = null
+        val split = AudioSegmenter(RATE, 4500) {
+            val segment = Segment(it, bytes * 500 / RATE)
+            if (flushing) tail = segment else audio.offer(segment)
+        }
         val buf = ByteArray(1280)
         try {
-            while (isActive) {
+            while (isActive && !ending) {
                 val n = record.read(buf, 0, buf.size)
                 check(n > 0)
                 bytes += n
                 split.feed(buf, n)
             }
         } catch (_: Exception) {
-            if (isActive) withContext(Dispatchers.Main) {
+            if (isActive && !ending) withContext(Dispatchers.Main) {
                 Toast.makeText(this@CaptionService, R.string.v2_caption_error, Toast.LENGTH_SHORT).show()
                 stopSelf()
             }
+        }
+        if (isActive && ending) {
+            flushing = true
+            split.flush()
+            audio.finish(tail)
         }
     }
 
@@ -195,9 +243,15 @@ class CaptionService : Service() {
                     ?.substringBefore('-')).getOrThrow().trim()
                 if (raw.isBlank()) continue
                 ensureActive()
-                val result = TranslatorFactory.current().translate(raw, dst, sourceLang = src).getOrThrow()
+                val result = try {
+                    TranslatorFactory.current().translate(raw, dst, sourceLang = src).getOrThrow()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    ""
+                }
                 ensureActive()
-                val shown = if (Experience.bilingual && raw != result) raw + "\n" + result else result
+                val shown = captionText(raw, result, Experience.bilingual)
                 withContext(Dispatchers.Main) {
                     track.add(clip.end - clip.pcm.size * 500L / RATE, clip.end, shown)
                     label?.apply {
@@ -207,7 +261,15 @@ class CaptionService : Service() {
                         postDelayed(hide, 6000)
                     }
                 }
-                failures = 0
+                if (result.isBlank()) {
+                    if (++failures >= 3) {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(this@CaptionService, R.string.v2_caption_fail, Toast.LENGTH_SHORT).show()
+                            stopSelf()
+                        }
+                        return@launch
+                    }
+                } else failures = 0
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -215,12 +277,15 @@ class CaptionService : Service() {
                     Toast.makeText(this@CaptionService, R.string.v2_caption_fail, Toast.LENGTH_SHORT).show()
                     if (++failures >= 3) stopSelf()
                 }
+                if (failures >= 3) return@launch
             }
         }
+        if (ending) withContext(Dispatchers.Main) { stopSelf() }
     }
 
     override fun onDestroy() {
         state.value = false
+        draining.value = false
         jobs.cancel()
         audio.cancel()
         runCatching { input?.stop() }

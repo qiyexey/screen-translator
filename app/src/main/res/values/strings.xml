@@ -577,6 +577,10 @@
     <string name="history_btn_favorite">收藏</string>
     <string name="history_btn_unfavorite">取消收藏</string>
     <string name="history_count">共 %1$d 条</string>
+    <string name="history_capacity">最近 %1$d / 500 条 · 收藏 %2$d 条单独保留</string>
+    <string name="caption_drain">停止录音并处理尾句</string>
+    <string name="caption_draining">录音已停止，正在处理剩余字幕…</string>
+    <string name="caption_dropped">处理跟不上，已跳过 %1$d 段语音</string>
     <string name="history_empty_all">还没有翻译记录\n用悬浮球翻译后，可以在这里回看。</string>
     <string name="history_empty_favorites">还没有收藏的记录。\n点条目右上角的星标可加入收藏。</string>
     <string name="history_empty_search">没有匹配「%1$s」的记录</string>
@@ -692,6 +696,8 @@
     <string name="voice_listening_lang">● 正在聆听（说 %1$s）</string>
     <string name="voice_transcription_error">● 转写失败：%1$s</string>
     <string name="voice_status_name">● %1$s</string>
+    <string name="voice_capture_failed">录音中断，请检查麦克风后重试</string>
+    <string name="voice_recognized">● 已识别语音</string>
     <string name="voice_recognition_error">● 识别失败：%1$s</string>
     <string name="voice_status_retry">● %1$s，重试中（%2$d/%3$d）</string>
     <string name="voice_status_stopped">● %1$s，已停止</string>
@@ -809,7 +815,7 @@
     <string name="v2_live_off">字幕已停止</string>
     <string name="v2_live_on">字幕运行中</string>
     <string name="v2_history_hint">仅保留最近一次启动后的 1000 条字幕，退出进程或重新开录后清空。</string>
-    <string name="v2_caption_stop_hint">系统通知或本页可随时停止采集。</string>
+    <string name="v2_caption_stop_hint">停止字幕会立即中断处理。需要导出完整尾句时，请选“停止录音并处理尾句”，等字幕停止后再导出。</string>
     <string name="v2_shortcut_help">长按悬浮球选择「沉浸翻译」。阅读时按住「原」看原文，双击可查看双语对照、调整样式或框选区域。</string>
     <string name="v2_ocr">离线文字识别</string>
     <string name="v2_ocr_hint">内置中、日、韩及拉丁文字模型。源语言设为自动时，可指定常用模型。明确指定的源语言始终优先。</string>
@@ -874,6 +880,8 @@
     <string name="mode_ocr_wait">切到阅读页面后点「译」，长按按钮结束捕获</string>
     <string name="mode_ocr_button">译</string>
     <string name="mode_ocr_empty">暂未识别到可翻译文字，点「原」暂停</string>
+    <string name="mode_ocr_blank">共享画面接近空白，请确认选中的应用在前台，轻轻滑动一下页面</string>
+    <string name="mode_ocr_no_frames">未收到共享画面，翻译已停止。请重新开启共享并选择要翻译的应用</string>
     <string name="mode_ocr_error">OCR 沉浸翻译已停止，请检查捕获授权、悬浮窗和翻译引擎</string>
     <string name="mode_ocr_pause">单击暂停，按住查看原文，双击打开阅读面板</string>
     <string name="mode_ocr_play">开始 OCR 沉浸翻译</string>
@@ -893,6 +901,11 @@
     <string name="smart_permissions">OCR 悬浮窗已就绪，草稿替换仍需无障碍</string>
     <string name="smart_setup">在原页面阅读译文</string>
     <string name="reading_layout">智能排版</string>
+    <string name="reading_hybrid">混合识别</string>
+    <string name="reading_scene_adaptation">智能场景适配</string>
+    <string name="reading_scene_help">智能模式会根据正文、聊天气泡和图片调整阅读方式。开启下方混合识别后，还能在本机补读游戏画面和漫画气泡。手动选择的模式优先。下次开始阅读时生效。</string>
+    <string name="reading_hybrid_help">标准模式下，在本机补读图片和图形按钮中的文字。使用云端引擎时，识别出的文字会发送给引擎。下次开始阅读时生效。长按「原」后松开可重读图片。</string>
+    <string name="reading_hybrid_unavailable">混合识别需要 Android 11 或更高版本。也可以使用 OCR 模式。</string>
     <string name="reading_layout_help">按标题、正文、按钮和聊天气泡调整字号、字重与对齐。</string>
     <string name="reading_context">上下文翻译</string>
     <string name="reading_context_help">结合相邻正文或对话翻译。使用云端引擎时，相关文字会一起发送，可能增加用量。</string>
@@ -952,6 +965,7 @@
     <string name="reader_copy">复制译文</string>
     <string name="reader_copy_failed">复制失败，请长按选择文字后重试</string>
     <string name="reader_retry">重试本页</string>
+    <string name="reader_translation_changed">翻译设置已更改，请重新翻译本页</string>
     <string name="reader_stopped">已停止，可重试或翻页</string>
     <string name="reader_pdf_help">长按复制单行，点「复制译文」复制整页</string>
     <string name="reader_translated_help">点「对照」可查看完整文字</string>

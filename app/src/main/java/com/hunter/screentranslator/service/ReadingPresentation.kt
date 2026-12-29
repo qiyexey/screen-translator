@@ -6,6 +6,7 @@ import com.hunter.screentranslator.util.Experience
 import com.hunter.screentranslator.util.ReadingPlan
 import com.hunter.screentranslator.util.ReadingFont
 import com.hunter.screentranslator.util.ReadingRole
+import com.hunter.screentranslator.util.ReadingScene
 import com.hunter.screentranslator.util.RegionText
 import kotlin.math.abs
 
@@ -18,7 +19,8 @@ internal class ReadingPresentation(
     buttons: Set<RegionText> = emptySet(),
     headings: Set<RegionText> = emptySet(),
     chat: Boolean = false,
-    ocr: Boolean = false, pkg: String? = null
+    ocr: Boolean = false, pkg: String? = null, scene: ReadingScene = ReadingScene.GENERAL,
+    mixed: Boolean = false
 ) {
     private val rule = Experience.rule(pkg)
     private val smart = rule.smart ?: Experience.smartLayout
@@ -27,7 +29,8 @@ internal class ReadingPresentation(
     val plan = ReadingPlan.create(labels, width,
         sampled.map { it.source?.size ?: if (ocr) it.box.height() else null },
         buttons, headings, chat, smart, contextual,
-        "${rule.engine.ifBlank { App.prefs.engine }}|$source|$target|$contextual") {
+        "${rule.engine.ifBlank { App.prefs.engine }}|$source|$target|$contextual|$scene|$smart|${Experience.routing}|$mixed",
+        if (mixed) target else null) {
         com.hunter.screentranslator.util.TranslationMemory.find(it, source, target)
     }
     private val roles = if (smart) plan.roles else List(labels.size) { ReadingRole.NORMAL }

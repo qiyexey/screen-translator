@@ -107,6 +107,10 @@ class Prefs(context: Context) {
             valueOf = ::raw
         )
 
+    internal fun readerConfiguration() = translationConfiguration()
+        .minus(setOf(KEY_LIVE_ROI, KEY_GAME_DIALOGUE, KEY_GAME_MEMORY, "game_display", KEY_CACHE_ENABLED))
+        .plus(KEY_SKIP_SAME_LANG to skipSameLanguage)
+
     /** Compare stored credentials without decrypting them on every captured frame. Never log this snapshot. */
     fun translationConfiguration(): Map<String, Any?> {
         val keys = (SENSITIVE_KEYS - KEY_ASR_API_KEY) + setOf(

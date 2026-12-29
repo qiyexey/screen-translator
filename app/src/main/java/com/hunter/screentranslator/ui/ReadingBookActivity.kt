@@ -25,15 +25,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class ReadingBookActivity : BaseActivity() {
-    private val source by lazy { App.prefs.sourceLang }
-    private val target by lazy { App.prefs.targetLang }
+    private var source = App.prefs.sourceLang
+    private var target = App.prefs.targetLang
+    private var configuration = App.prefs.readerConfiguration()
     private var book: ReadingBook? = null
     private var page = 0
     private var job: Job? = null
     private val pageLock = Mutex()
     private var nextScan: Pair<Int, Deferred<List<OcrEngine.Line>?>>? = null
     private var comic = false
-    private val cache = linkedMapOf<String, String>()
+    private val cache = linkedMapOf<MemoryKey, String>()
     private val completed = linkedMapOf<Int, List<Pair<String, String>>>()
     private data class DocumentText(
         val lines: List<String>,
@@ -41,7 +42,8 @@ class ReadingBookActivity : BaseActivity() {
         val values: List<String>,
         val contextEngine: TranslationEngine? = null
     )
-    private val documentCache = linkedMapOf<Int, DocumentText>()
+    private val documentCache = LinkedHashMap<Int, DocumentText>(24, .75f, true)
+    private val renderLock = Mutex()
     private lateinit var stage: FrameLayout
     private lateinit var tabs: TabLayout
     private lateinit var pageImage: PageImageView
@@ -187,16 +189,8 @@ class ReadingBookActivity : BaseActivity() {
             addView(pageAction)
             addView(changeFile)
         }
-        val languages = getString(R.string.reader_languages,
-            LANG_DISPLAY[source] ?: getString(R.string.main_tv_src_lang), LANG_DISPLAY[target] ?: target)
-        val direction = getString(R.string.reader_direction)
-        val heading = android.text.SpannableString("$direction\n$languages").apply {
-            setSpan(android.text.style.RelativeSizeSpan(.77f), 0, direction.length, 0)
-            setSpan(android.text.style.ForegroundColorSpan(themeColor(R.attr.heroAccent)), 0, direction.length, 0)
-            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), direction.length + 1, length, 0)
-        }
         status = label("", 17).apply {
-            text = heading
+            text = languageHeading()
             gravity = Gravity.CENTER_VERTICAL
             val metrics = resources.configuration
             if (metrics.screenWidthDp >= 360 && metrics.screenHeightDp >= 540 && metrics.fontScale <= 1.2f) {
@@ -221,7 +215,7 @@ class ReadingBookActivity : BaseActivity() {
                     if (!pageReady) return
                     displayDocument()
                     update()
-                    if (documentMode != 0 && page !in documentCache && job?.isActive != true) {
+                    if (documentMode != 0 && (page !in documentCache || needsVisual()) && job?.isActive != true) {
                         loadDocument(page, reuse = true)
                     }
                 }
@@ -269,6 +263,51 @@ class ReadingBookActivity : BaseActivity() {
         layout.addView(nav, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         setContentView(withTopAppBar(getString(R.string.reader_title), layout, actions, showBackground = true))
         EdgeToEdge.install(this)
+    }
+
+    private fun languageHeading(): CharSequence {
+        val languages = getString(R.string.reader_languages,
+            LANG_DISPLAY[source] ?: getString(R.string.main_tv_src_lang), LANG_DISPLAY[target] ?: target)
+        val direction = getString(R.string.reader_direction)
+        return android.text.SpannableString("$direction\n$languages").apply {
+            setSpan(android.text.style.RelativeSizeSpan(.77f), 0, direction.length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(themeColor(R.attr.heroAccent)), 0, direction.length, 0)
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), direction.length + 1, length, 0)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val latest = App.prefs.readerConfiguration()
+        if (latest == configuration) return
+        configuration = latest
+        source = App.prefs.sourceLang
+        target = App.prefs.targetLang
+        if (book == null) {
+            if (job == null) status.text = languageHeading()
+            return
+        }
+        // Do not send a page to a newly selected engine without another translation action.
+        if (nav.visibility == View.VISIBLE) {
+            job?.cancel()
+            job = null
+        }
+        cancelNextScan()
+        cache.clear()
+        completed.clear()
+        documentCache.clear()
+        translated = null
+        translatedHtml = null
+        renderedComparison = false
+        content.removeAllViews()
+        if (book is ReadingBook.Sheets) {
+            tabs.getTabAt(0)?.select()
+            if (pageReady) displayDocument()
+        }
+        if (nav.visibility == View.VISIBLE) {
+            status.setText(R.string.reader_translation_changed)
+            update()
+        }
     }
 
     private fun pick(manga: Boolean) {
@@ -353,6 +392,9 @@ class ReadingBookActivity : BaseActivity() {
         nav.visibility = View.VISIBLE
     }
 
+    private fun needsVisual() = (documentMode == 1 || documentMode == 2 && book is ReadingBook.Comics) &&
+        translated == null && translatedHtml == null && !documentCache[page]?.lines.isNullOrEmpty()
+
     private fun update() {
         val current = book ?: return
         back.isEnabled = page > 0
@@ -379,10 +421,16 @@ class ReadingBookActivity : BaseActivity() {
             pageAction.setOnClickListener { run() }
             pageAction.visibility = View.VISIBLE
         }
+        val emptyPdf = current is ReadingBook.Pdf && documentCache[page]?.lines?.isEmpty() == true
         when {
-            current is ReadingBook.Document && active && pageReady && page !in documentCache -> action(R.string.reader_stop, ::stopTranslation)
-            current is ReadingBook.Document && !active && (!pageReady || documentMode != 0 && page !in documentCache) ->
-                action(R.string.reader_retry) { loadDocument(page, reuse = pageReady) }
+            current is ReadingBook.Document && active && pageReady && (page !in documentCache || needsVisual()) ->
+                action(R.string.reader_stop, ::stopTranslation)
+            current is ReadingBook.Document && !active &&
+                (!pageReady || documentMode != 0 && (page !in documentCache || emptyPdf || needsVisual())) ->
+                action(R.string.reader_retry) {
+                    if (emptyPdf) documentCache.remove(page)
+                    loadDocument(page, reuse = pageReady)
+                }
             canCopy -> action(R.string.reader_copy, ::copyPage)
             else -> pageAction.visibility = View.GONE
         }
@@ -591,27 +639,37 @@ class ReadingBookActivity : BaseActivity() {
                 }
                 val bitmap = original
                 var data = documentCache[index]
-                if (data == null && documentMode == 0) return@launch
+                if (documentMode == 0) return@launch
                 if (data == null) {
                     status.text = getString(R.string.reader_working, index + 1, current.size)
                     val rows = if (bitmap == null) emptyList() else recognizePage(current, bitmap)
                     if (current is ReadingBook.Comics) prepareNextScan(current, index)
                     data = translateRows(rows, leaf?.lines, current is ReadingBook.Comics, index)
+                    // A page turn can cancel image rendering after the engine has already
+                    // returned. Save the text first so returning doesn't repeat a paid call.
+                    ensureActive()
+                    documentCache[index] = data
+                    if (current is ReadingBook.Document) {
+                        trimDocumentPages(documentCache, index, 20, 2_000_000L) {
+                            it.rows.size * 160L + (it.lines.sumOf(String::length) + it.values.sumOf(String::length)) * 2L
+                        }
+                    }
                 }
                 ensureActive()
                 // Keep text and geometry across page turns, but rasterize only the current page.
                 val item = leaf
-                if (bitmap != null && data.rows.isNotEmpty()) {
-                    translated = withContext(Dispatchers.Default) {
-                        translatedPage(bitmap, data.rows, data.values, current is ReadingBook.Comics)
+                val visual = documentMode == 1 || documentMode == 2 && current is ReadingBook.Comics
+                if (visual && bitmap != null && data.rows.isNotEmpty()) {
+                    translated = renderLock.withLock {
+                        withContext(Dispatchers.Default) {
+                            translatedPage(bitmap, data.rows, data.values, current is ReadingBook.Comics)
+                        }
                     }
-                } else if (item != null) {
+                } else if (visual && item != null) {
                     val assets = pictures
                     translatedHtml = withContext(Dispatchers.Default) { item.html(data.values, assets) }
                 }
                 ensureActive()
-                if (index !in documentCache && documentCache.size >= 20) documentCache.remove(documentCache.keys.first())
-                documentCache[index] = data
                 displayDocument()
                 if (current is ReadingBook.Comics) prepareNextScan(current, index)
             } catch (e: CancellationException) {
@@ -726,9 +784,11 @@ class ReadingBookActivity : BaseActivity() {
                         val rows = if (i == index) recognizePage(current, visible) else scanOffscreen(current, i)
                         val data = translateRows(rows, null, comics = true, index = i)
                         ensureActive()
-                        if (i == index && rows.isNotEmpty()) {
-                            translated = withContext(Dispatchers.Default) {
-                                translatedPage(visible, rows, data.values, comics = true)
+                        if (i == index && rows.isNotEmpty() && documentMode in 1..2) {
+                            translated = renderLock.withLock {
+                                withContext(Dispatchers.Default) {
+                                    translatedPage(visible, rows, data.values, comics = true)
+                                }
                             }
                         }
                         documentCache[i] = data
@@ -791,6 +851,15 @@ class ReadingBookActivity : BaseActivity() {
                 val n = input.text.toString().toIntOrNull()
                 if (n != null && n in 1..total) load(n - 1) else toast("页码超出范围")
             }.setNegativeButton("取消", null).show()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            if (nextScan?.first != page) cancelNextScan()
+            cache.clear()
+            if (book is ReadingBook.Document) documentCache.keys.retainAll(setOf(page))
+        }
     }
 
     override fun onDestroy() {

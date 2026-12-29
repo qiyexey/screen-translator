@@ -39,7 +39,9 @@ import com.hunter.screentranslator.service.AudioSegmenter
 import com.hunter.screentranslator.util.EdgeToEdge
 import com.hunter.screentranslator.util.WavUtils
 import kotlinx.coroutines.Dispatchers
+import com.hunter.screentranslator.util.VoiceRequests
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -72,8 +74,9 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     private lateinit var b: ActivityVoiceTranslateBinding
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
+    private var acceptingSpeech = false
     private var restartJob: Job? = null
-    private var partialJob: Job? = null
+    private var segments: Job? = null
 
     /**
      * 连续出错次数。
@@ -125,7 +128,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
         if (text.isNotEmpty()) {
             b.tvHeard.text = text
             translate(text, isFinal = true)
-            b.tvStatus.text = "● 已识别并翻译"
+            b.tvStatus.setText(R.string.voice_recognized)
         } else {
             b.tvStatus.text = "● 系统语音输入没有返回文字"
         }
@@ -581,7 +584,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     }
 
     private fun selectInputMode(mode: String) {
-        if (listening) stopAll()
+        if (listening) stopAll() else cancelTranslation()
         if (useIme && mode != "ime") {
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                 .hideSoftInputFromWindow(b.etImeInput.windowToken, 0)
@@ -798,7 +801,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             Log.w(TAG, "两种识别器都创建失败；诊断:\n" + speechDiagnostics())
             return false
         }
-        created.setRecognitionListener(this)
+        created.setRecognitionListener(listenerFor(created))
         recognizer = created
         return true
     }
@@ -1251,6 +1254,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     private fun startListening() {
         val r = recognizer
         if (r == null) {
+            stopAll()
             // v1.22.0：原来是 `recognizer?.startListening()` —— 识别器为 null 时
             // 这行**静默什么都不做**，界面却已经显示"正在聆听"。现在直接说破。
             toast("语音识别器未就绪，请重新点「开始」")
@@ -1274,16 +1278,18 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
+        acceptingSpeech = true
         runCatching { r.startListening(intent) }
             .onFailure {
+                stopAll()
                 Log.w(TAG, "startListening 抛异常: $it")
                 toast("语音识别启动失败：${it.message}")
             }
     }
 
     private fun restartListening() {
-        recognizer?.stopListening()
-        startListening()
+        stopAll()
+        startSystem()
     }
 
     // ============================ Whisper 引擎模式（v1.7.0） ============================
@@ -1380,6 +1386,8 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             return
         }
 
+        val session = Job(lifecycleScope.coroutineContext[Job])
+        segments = session
         audioRecord = record
         listening = true
         b.btnToggle.text = getString(R.string.voice_translate_btn_stop)
@@ -1389,20 +1397,28 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
         // 做语言检测，但它对短句检测很不稳，容易猜错并把整段带偏。
         // langHint 每段现算（不在开始时固定），这样听的过程中切语言立刻生效。
         val segmenter = AudioSegmenter(sampleRate) { pcm ->
-            lifecycleScope.launch { processWhisperSegment(pcm, sampleRate, whisperLangHint()) }
+            lifecycleScope.launch(session) { processWhisperSegment(pcm, sampleRate, whisperLangHint()) }
         }
 
         captureThread = Thread {
             val chunk = ByteArray(sampleRate / 10 * 2)  // 100ms
             try {
                 record.startRecording()
-                while (listening) {
+                while (session.isActive) {
                     val n = record.read(chunk, 0, chunk.size)
                     if (n > 0) segmenter.feed(chunk, n)
                     else if (n < 0) break
                 }
-                segmenter.flush()
+                if (session.isActive) segmenter.flush()
             } catch (_: Exception) {
+                // Report an unexpected end below, but ignore a normal stop.
+            } finally {
+                lifecycleScope.launch {
+                    if (segments === session && session.isActive) {
+                        stopAll()
+                        b.tvStatus.setText(R.string.voice_capture_failed)
+                    }
+                }
             }
         }.apply { start() }
     }
@@ -1423,7 +1439,9 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             b.tvStatus.text = getString(R.string.voice_translate_t06)
             val wav = withContext(Dispatchers.Default) { WavUtils.pcmToWav(pcm, sampleRate, 1) }
             val whisper = WhisperClient(App.prefs.asrBaseUrl, App.prefs.asrApiKey, App.prefs.asrModel)
-            val text = whisper.transcribe(wav, langHint).getOrElse { e ->
+            val response = whisper.transcribe(wav, langHint)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val text = response.getOrElse { e ->
                 b.tvStatus.text = getString(R.string.voice_transcription_error, e.message?.take(60))
                 return@withLock
             }
@@ -1441,11 +1459,17 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     // ============================ 停止 ============================
 
     private fun stopAll() {
+        acceptingSpeech = false
         listening = false
         consecutiveErrors = 0
         restartJob?.cancel()
-        partialJob?.cancel()
-        runCatching { recognizer?.stopListening() }
+        cancelTranslation()
+        segments?.cancel()
+        segments = null
+        val previous = recognizer
+        recognizer = null
+        runCatching { previous?.cancel() }
+        runCatching { previous?.destroy() }
         // Whisper 模式：停采集线程并释放麦克风
         runCatching { audioRecord?.stop() }
         runCatching { audioRecord?.release() }
@@ -1495,6 +1519,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     }
 
     override fun onError(error: Int) {
+        if (requests.cancelPartial()) b.tvResult.text = ""
         val name = errorName(error)
         Log.w(TAG, "onError: $name($error) kind=$recognizerKind 连续=$consecutiveErrors")
 
@@ -1567,8 +1592,8 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             }
 
             else -> {
-                b.tvStatus.text = getString(R.string.voice_status_stopped, name)
                 stopAll()
+                b.tvStatus.text = getString(R.string.voice_status_stopped, name)
             }
         }
     }
@@ -1582,6 +1607,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             b.tvHeard.text = text
             translate(text, isFinal = true)
         }
+        if (text.isEmpty() && requests.cancelPartial()) b.tvResult.text = ""
         if (listening) scheduleRestart(100)
     }
 
@@ -1591,11 +1617,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
             ?.firstOrNull()?.trim().orEmpty()
         if (text.isNotEmpty()) {
             b.tvHeard.text = text
-            partialJob?.cancel()
-            partialJob = lifecycleScope.launch {
-                delay(1200)
-                translate(text, isFinal = false)
-            }
+            translate(text, isFinal = false)
         }
     }
 
@@ -1603,25 +1625,55 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
 
     // ============================ 翻译 ============================
 
-    private var translating = false
+    private fun listenerFor(created: SpeechRecognizer): RecognitionListener {
+        // A destroyed recognizer can still have callbacks queued on the main thread.
+        return object : RecognitionListener by this@VoiceTranslateActivity {
+            private fun current() = acceptingSpeech && listening && recognizer === created && !useWhisper && !useIme
+            override fun onResults(results: Bundle?) {
+                if (!current()) return
+                acceptingSpeech = false
+                this@VoiceTranslateActivity.onResults(results)
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (current()) this@VoiceTranslateActivity.onPartialResults(partialResults)
+            }
+            override fun onError(error: Int) {
+                if (!current()) return
+                acceptingSpeech = false
+                this@VoiceTranslateActivity.onError(error)
+            }
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (current()) this@VoiceTranslateActivity.onReadyForSpeech(params)
+            }
+            override fun onEndOfSpeech() {
+                if (current()) this@VoiceTranslateActivity.onEndOfSpeech()
+            }
+        }
+    }
 
-    private fun translate(text: String, isFinal: Boolean) {
-        if (translating && !isFinal) return
-        translating = true
-        lifecycleScope.launch {
-            if (!isFinal) b.tvResult.text = getString(R.string.common_t11)
-            val result = TranslatorFactory.current().translate(text, App.prefs.targetLang, App.prefs.sourceLang)
-            translating = false
+    private val requests by lazy {
+        VoiceRequests(lifecycleScope, { text ->
+            TranslatorFactory.current().translate(text, App.prefs.targetLang, App.prefs.sourceLang)
+        }, { result, final ->
             result.fold(
                 onSuccess = {
                     b.tvResult.text = it
                     b.scrollResult.post { b.scrollResult.fullScroll(ScrollView.FOCUS_DOWN) }
                 },
                 onFailure = {
-                    if (isFinal) b.tvResult.text = getString(R.string.translate_error_message, it.message ?: getString(R.string.translation_unknown_error))
+                    b.tvResult.text = if (final) getString(R.string.translate_error_message,
+                        it.message ?: getString(R.string.translation_unknown_error)) else ""
                 }
             )
-        }
+        }, pending = { b.tvResult.setText(R.string.common_t11) })
+    }
+
+    private fun translate(text: String, isFinal: Boolean) {
+        requests.submit(text, isFinal)
+    }
+
+    private fun cancelTranslation() {
+        if (requests.cancel()) b.tvResult.text = ""
     }
 
     private fun scheduleRestart(delayMs: Long) {
@@ -1648,7 +1700,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     override fun onDestroy() {
         listening = false
         restartJob?.cancel()
-        partialJob?.cancel()
+        segments?.cancel()
         runCatching { recognizer?.destroy() }
         recognizer = null
         runCatching { audioRecord?.release() }

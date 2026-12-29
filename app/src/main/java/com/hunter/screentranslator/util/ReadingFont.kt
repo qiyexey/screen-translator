@@ -45,3 +45,11 @@ internal object ReadingFont {
         }
     }
 }
+
+internal object ReadingFit {
+    fun spacing(natural: Float, available: Int, plain: Int, lines: Int): Float {
+        if (lines <= 1 || plain <= 0 || natural <= 1f) return natural
+        val gaps = plain.toFloat() * (lines - 1) / lines
+        return (1f + (available - plain) / gaps).coerceIn(1f, natural)
+    }
+}

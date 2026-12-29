@@ -127,16 +127,40 @@ internal class ReadingProbe private constructor(
         var r = -1
         var t = height
         var b = -1
+        // A stray cursor or an isolated compression speck at the opposite
+        // end of the screen must not enlarge a dialogue crop to a full page.
+        val gap = maxOf(8, height / 50)
+        var start = -1
+        var last = -1
+        var left = width
+        var right = -1
+        var count = 0
+        fun commit() {
+            if (count >= 8 && last - start >= 2 && right - left >= maxOf(2, width / COLS)) {
+                l = minOf(l, left)
+                r = maxOf(r, right)
+                t = minOf(t, start)
+                b = last
+            }
+        }
         for (k in samples.indices step stride()) {
             if (abs(samples[k] - other.samples[k]) < 12 && !recolored(chroma[k], other.chroma[k])) continue
             val y = k / COLS
             if (y < height / 26 || y >= height - height / 26) continue
             val px = x(k % COLS, width)
-            l = minOf(l, px)
-            r = maxOf(r, px)
-            t = minOf(t, y)
-            b = y
+            if (start < 0 || y - last > gap) {
+                commit()
+                start = y
+                count = 0
+                left = width
+                right = -1
+            }
+            count++
+            left = minOf(left, px)
+            right = maxOf(right, px)
+            last = y
         }
+        commit()
         return if (r < l) null else RegionText("", l, t, r + 1, b + 1)
     }
 
@@ -144,6 +168,17 @@ internal class ReadingProbe private constructor(
         height < 800 -> 1
         height < 1800 -> 5
         else -> 7
+    }
+
+    // Sparse contrast estimate. Only consider recovery after an empty OCR result.
+    fun nearlyUniform(): Boolean {
+        if (samples.isEmpty()) return true
+        var count = 0
+        val pivot = samples[0].toInt()
+        for (sample in samples) {
+            if (abs(sample - pivot) > 12 && ++count > samples.size / 200) return false
+        }
+        return true
     }
 
     fun differs(other: ReadingProbe, ignore: List<RegionText> = emptyList(),
@@ -162,7 +197,11 @@ internal class ReadingProbe private constructor(
         val bandThreshold = maxOf(6, sampleCount / 600)
         var firstBand = -1
         var lastBand = -1
-        for (k in samples.indices step stride) {
+        // Preserve the global sample phase when checking only a new label.
+        val from = inside?.minOfOrNull { it.top }?.coerceIn(0, height) ?: 0
+        val untilRow = inside?.maxOfOrNull { it.bottom }?.coerceIn(-1, height - 1)?.plus(1) ?: height
+        val start = (from * COLS + stride - 1) / stride * stride
+        for (k in start until untilRow * COLS step stride) {
             if (abs(samples[k] - other.samples[k]) < 12 && !recolored(chroma[k], other.chroma[k])) continue
             val j = k / COLS
             val px = x(k % COLS, width)
@@ -199,15 +238,33 @@ internal class CoverMotion(
     private val settleUntil = shownAt + 450
     private var candidate: ReadingProbe? = null
     private var since = 0L
+    var localChange: RegionText? = null
+        private set
+    var sourceFrame: ReadingProbe? = null
+        private set
+    fun patch(width: Int, height: Int, rows: List<RegionText>, area: ReadingArea?) =
+        localChange?.let { ReadingPatch.plan(it, width, height, rows, masks, area) }
+    fun retainedIndices(patch: ReadingPatch, indices: Set<Int>): Set<Int> =
+        indices.zip(masks).filterNot { patch.affects(it.second) }.mapTo(mutableSetOf()) { it.first }
 
     /** Never blank the whole screen just to inspect a change outside existing translations. */
     suspend fun shouldHide(frame: ReadingProbe?, now: Long,
                            hasNewText: suspend (RegionText) -> Boolean): Boolean {
+        localChange = null
+        sourceFrame = null
         if (!refresh(frame, now)) return false
         val stable = frame ?: candidate ?: return true
-        if (baseline.differs(stable, wide = true) || baseline.differs(stable, inside = masks)) return true
-        val box = baseline.changedBox(stable) ?: return true
-        if (hasNewText(box)) return true
+        if (baseline.differs(stable, wide = true)) return true
+        val box = baseline.changedBox(stable) ?: run {
+            baseline = stable
+            candidate = null
+            return false
+        }
+        if (baseline.differs(stable, inside = masks) || hasNewText(box)) {
+            localChange = box
+            sourceFrame = stable
+            return true
+        }
         baseline = stable
         candidate = null
         return false
@@ -240,22 +297,59 @@ internal class ReadingMotion {
         private set
     private var changedAt = 0L
     private var pending = false
+    private var emptyAttempts = 0
+    private var retryAt = Long.MAX_VALUE
+    private var fresh = false
+
+    private fun resetEmpty() {
+        emptyAttempts = 0
+        retryAt = Long.MAX_VALUE
+        fresh = false
+    }
+
+    // Allow two retries on a static projection. Further retries need a fresh
+    // buffer, even if its changes were below the normal motion threshold.
+    fun emptyScan(now: Long) {
+        pending = false
+        fresh = false
+        emptyAttempts = minOf(emptyAttempts + 1, 3)
+        retryAt = now + when (emptyAttempts) {
+            1 -> 1000L
+            2 -> 3000L
+            else -> 8000L
+        }
+    }
 
     fun observe(frame: ReadingProbe?, now: Long): Boolean {
-        if (frame == null || reference?.differs(frame) == false) return false
+        if (frame == null) return false
+        if (reference?.differs(frame) == false) {
+            if (emptyAttempts > 0) fresh = true
+            return false
+        }
+        resetEmpty()
         reference = frame
         changedAt = now
         pending = true
         return true
     }
 
-    fun ready(now: Long) = pending && now - changedAt >= 300
+    fun ready(now: Long) = if (pending) now - changedAt >= 300
+        else emptyAttempts > 0 && now >= retryAt && (emptyAttempts < 3 || fresh)
 
     fun movedOutside(frame: ReadingProbe?, masks: List<RegionText>) =
         frame != null && reference?.differs(frame, masks, wide = true) == true
 
+    // In single-app sharing the translated layer isn't in the capture. Even a
+    // small new caption during overlay settling needs its own scan: a stationary
+    // app may never emit another frame. Keep the old chips visible meanwhile.
+    fun publishedFrame(rendered: ReadingProbe?, includesOverlay: Boolean, now: Long) {
+        if (!includesOverlay && observe(rendered, now)) return
+        published(rendered)
+    }
+
     /** Compare visible frames against the rendered page, never against the original text. */
     fun published(rendered: ReadingProbe?): Boolean {
+        resetEmpty()
         val captured = rendered != null && reference?.differs(rendered) == true
         if (rendered != null) reference = rendered
         pending = false
@@ -263,7 +357,78 @@ internal class ReadingMotion {
     }
 
     fun awaitOriginal() {
+        resetEmpty()
         reference = null
         pending = false
+    }
+}
+
+/** Track the first translated rows while the rest of the page is in flight.
+ * Only a freshly painted area may change without invalidating the request. */
+internal class ReadingProgress(private val source: ReadingProbe) {
+    private data class Pending(val box: RegionText, val time: Long)
+    private val pending = mutableListOf<Pending>()
+    var latest: ReadingProbe? = null
+        private set
+    var included = false
+        private set
+
+    private val allPainted = mutableListOf<RegionText>()
+
+    fun record(boxes: List<RegionText>, now: Long) {
+        if (boxes.isEmpty()) return
+        allPainted.addAll(boxes)
+        boxes.forEach { pending.add(Pending(it, now)) }
+    }
+
+    fun moved(frame: ReadingProbe?, now: Long): Boolean {
+        if (frame == null) return false
+        val before = latest ?: source
+        // Separate layout passes may arrive in different capture frames.
+        pending.removeAll { now - it.time > 420L }
+        val masks = pending.map { it.box }
+        val changed = before.differs(frame, ignore = masks)
+        if (!changed && pending.removeAll { before.differs(frame, inside = listOf(it.box)) }) included = true
+        // Do not allow small moves to accumulate by comparing only consecutive frames.
+        if (!changed && included) latest = frame
+        return changed || included && source.differs(frame, ignore = allPainted)
+    }
+}
+
+/** A frame captured across a press/release is not a valid overlay baseline. */
+internal class ReadingPeek {
+    var held = false
+        private set
+    var revision = 0L
+        private set
+    private var settleUntil = 0L
+
+    fun set(active: Boolean, now: Long) {
+        if (held == active) return
+        held = active
+        revision++
+        settleUntil = if (active) 0L else now + 180
+    }
+
+    fun ready(now: Long, token: Long = revision) = !held && token == revision && now >= settleUntil
+}
+
+
+/** One surface refresh per activation, only until a usable capture arrives. */
+internal class ReadingStartup {
+    private var attempted = false
+    private var active = true
+
+    fun missing(waitMs: Long) = waitMs >= 1200L && attempt()
+
+    fun scanned(empty: Boolean, uniform: Boolean): Boolean {
+        if (!empty || !uniform) active = false
+        return attempt()
+    }
+
+    private fun attempt(): Boolean {
+        if (!active || attempted) return false
+        attempted = true
+        return true
     }
 }

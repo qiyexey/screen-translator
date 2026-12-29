@@ -48,8 +48,8 @@ internal object GameTextImage {
     private fun gray(c: Int) = ((c ushr 16 and 255) * 77 + (c ushr 8 and 255) * 150 + (c and 255) * 29) ushr 8
 
     /** Stretch the central luminance range only for the recovery pass. Ignore outlier pixels. */
-    fun enhance(pixels: IntArray): Boolean {
-        if (pixels.isEmpty() || pixels.size > 1_200_000) return false
+    fun enhance(pixels: IntArray, maxPixels: Int = 1_200_000): Boolean {
+        if (pixels.isEmpty() || pixels.size > maxPixels) return false
         val hist = IntArray(256)
         for (pixel in pixels) hist[gray(pixel)]++
         fun percentile(n: Int): Int {

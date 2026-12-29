@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import com.hunter.screentranslator.App
 import com.hunter.screentranslator.api.TranslatorFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -146,9 +147,12 @@ class LineOverlayEngine(
      * 而 [frameTransform] 必须与宿主采用的是**同一套规则**。
      */
     @Volatile private var generation = 0
+    private var batchJob: Job? = null
     var comic = false
     fun setFrame(bmp: Bitmap?) {
         generation++
+        batchJob?.cancel()
+        batchJob = null
         if (busy) {
             busy = false
             host.onBusy(false)
@@ -358,7 +362,7 @@ class LineOverlayEngine(
         val version = generation
         val batch = lines
         val targets = indices.filter { it in lines.indices }
-        if (targets.isEmpty()) return
+        if (busy || targets.isEmpty()) return
         busy = true
         host.onBusy(true)
         host.onProgress(true)
@@ -371,7 +375,7 @@ class LineOverlayEngine(
         }
         host.onStatus(progressText(0))
 
-        scope.launch {
+        batchJob = scope.launch {
             val tr = translator ?: if (comic) TranslatorFactory.comic() else TranslatorFactory.current()
             val target = App.prefs.targetLang
             val from = if (comic) ComicProof.pageSource(batch.map { it.text }, App.prefs.sourceLang, target)

@@ -36,6 +36,12 @@ internal object Experience {
     var smartLayout: Boolean
         get() = store.getBoolean("smartLayout", true)
         set(value) { store.edit().putBoolean("smartLayout", value).apply() }
+    var hybridReading: Boolean
+        get() = store.getBoolean("hybridReading", false)
+        set(value) { store.edit().putBoolean("hybridReading", value).apply() }
+    var sceneAdaptation: Boolean
+        get() = store.getBoolean("sceneAdaptation", true)
+        set(value) { store.edit().putBoolean("sceneAdaptation", value).apply() }
     var contextual: Boolean
         get() = store.getBoolean("contextual", true)
         set(value) { store.edit().putBoolean("contextual", value).apply() }

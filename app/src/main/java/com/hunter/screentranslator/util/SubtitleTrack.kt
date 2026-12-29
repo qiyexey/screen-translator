@@ -2,6 +2,12 @@ package com.hunter.screentranslator.util
 
 import java.util.Locale
 
+internal fun captionText(source: String, translated: String, bilingual: Boolean): String = when {
+    translated.isBlank() -> "【原文】$source"
+    bilingual && source != translated -> "$source\n$translated"
+    else -> translated
+}
+
 internal class SubtitleTrack {
     private val cues = ArrayDeque<String>()
     private var end = 0L

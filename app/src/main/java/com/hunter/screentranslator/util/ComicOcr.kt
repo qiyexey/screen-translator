@@ -14,6 +14,41 @@ import kotlin.math.roundToInt
 
 /** A comic page is the only place where we remount upright, vertical glyphs for a second read. */
 internal object ComicOcr {
+    // Avoid the multi-pass book pipeline on ordinary photos, web cards and menus.
+    suspend fun liveBalloons(frame: Bitmap, source: String): List<Line>? {
+        if (frame.width < 260 || frame.height < frame.width || source !in listOf("ja", "auto")) return null
+        val factor = minOf(1f, 850f / frame.width, 1750f / frame.height)
+        val w = (frame.width * factor).roundToInt()
+        val h = (frame.height * factor).roundToInt()
+        if (w < 260 || h < 300) return null
+        val page = Bitmap.createScaledBitmap(frame, w, h, true)
+        try {
+            val pixels = IntArray(w * h)
+            page.getPixels(pixels, 0, w, 0, 0, w, h)
+            var colored = 0
+            var light = 0
+            for (i in pixels.indices step 17) {
+                val r = pixels[i] shr 16 and 255
+                val g = pixels[i] shr 8 and 255
+                val b = pixels[i] and 255
+                if (maxOf(r, g, b) - minOf(r, g, b) > 36) colored++
+                if (minOf(r, g, b) >= 210) light++
+            }
+            if (colored * 17 > pixels.size / 6 || light * 17 < pixels.size / 8) return null
+            val content = ComicPanel.content(w, h, pixels)
+            val balloons = ComicPanel.detect(w, h, pixels, content)
+            if (balloons.size < 2) return null
+            val lines = smallPrint(page, source, false, pixels, content, balloons) ?: return null
+            return lines.map { line ->
+                val r = line.box
+                Line(line.text, Rect(r.left * frame.width / w, r.top * frame.height / h,
+                    r.right * frame.width / w, r.bottom * frame.height / h))
+            }
+        } finally {
+            if (page !== frame) page.recycle()
+        }
+    }
+
     suspend fun read(frame: Bitmap, source: String, strict: Boolean = false): List<Line> {
         if (source in listOf("auto", "ja") && frame.width in 260..950 &&
             frame.height in 300..2400 && frame.height >= frame.width) {
