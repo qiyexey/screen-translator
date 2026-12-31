@@ -34,6 +34,8 @@ import com.hunter.screentranslator.api.EngineReadiness
 import com.hunter.screentranslator.api.TranslationEngine
 import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.api.WhisperClient
+import com.hunter.screentranslator.api.TinyAsr
+import com.hunter.screentranslator.api.LANG_DISPLAY
 import com.hunter.screentranslator.databinding.ActivityVoiceTranslateBinding
 import com.hunter.screentranslator.service.AudioSegmenter
 import com.hunter.screentranslator.util.EdgeToEdge
@@ -241,7 +243,15 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
      */
 
     // ===== Whisper 引擎模式（v1.7.0）=====
+    // Both segmented modes share the same 16 kHz microphone capture.
     private var useWhisper = false
+    private var useTiny = false
+    private fun syncEngine() {
+        val mode = App.prefs.voiceEngine
+        useIme = mode == "ime"
+        useTiny = mode == "tinyasr" || (App.prefs.useTinyAsr && (mode.isBlank() || mode == "whisper"))
+        useWhisper = useTiny || mode == "whisper" || (mode.isBlank() && !hasSystemRecognizer())
+    }
     private var useIme = false
     private var audioRecord: AudioRecord? = null
     private var captureThread: Thread? = null
@@ -258,12 +268,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
         // 本 App 要对付的典型设备恰恰是"ROM 把听写服务对三方 App 藏了"那一类，
         // 这类设备上系统识别是**一定失败**的。默认给它 = 用户一进页面就撞墙，
         // 表现是"按下没反应"。跟着能力走，第一屏就是能用的。
-        useIme = App.prefs.voiceEngine == "ime"
-        useWhisper = if (App.prefs.voiceEngineChosen) {
-            App.prefs.voiceEngine == "whisper"
-        } else {
-            !hasSystemRecognizer()
-        }
+        syncEngine()
         // v1.24.0：优先用「上次选过的语言」，没选过才按系统语言推断。
         // 见 [listenLangs] 上方的长注释：引擎必须知道语言，否则外语会出罗马音。
         langIndex = storedLangIndex()
@@ -291,9 +296,12 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
 
         // ---- 识别语言下拉框（v1.24.0 回归）----
         // 标签只写语言名，不暴露 BCP-47 标签 —— 用户不需要知道 cmn-Hans-CN 是什么。
-        b.spinnerLang.setSimpleItems(listenLangNames)
-        setSel(b.spinnerLang, langIndex.coerceIn(0, listenLangs.lastIndex))
         b.spinnerLang.setOnItemClickListener { _, _, pos, _ ->
+            if (useTiny) {
+                if (listening) stopAll()
+                App.prefs.tinyAsrLanguage = TinyAsr.languages[pos]
+                return@setOnItemClickListener
+            }
             if (pos !in listenLangs.indices) return@setOnItemClickListener
             langIndex = pos
             // 记忆选择：切到日语后就一直是日语，不必每次重选。
@@ -503,7 +511,16 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
      * 结论直接写在提示条上。
      */
     private fun refreshEngineUi() {
+        if (useTiny) {
+            val codes = TinyAsr.languages
+            b.spinnerLang.setSimpleItems(codes.map { LANG_DISPLAY[it] ?: it }.toTypedArray())
+            setSel(b.spinnerLang, codes.indexOf(App.prefs.tinyAsrLanguage))
+        } else {
+            b.spinnerLang.setSimpleItems(listenLangNames)
+            setSel(b.spinnerLang, langIndex.coerceIn(0, listenLangs.lastIndex))
+        }
         b.btnEngine.text = when {
+            useTiny -> "输入方式：TinyASR"
             useIme -> "输入方式：输入法"
             useWhisper -> "输入方式：Whisper"
             else -> "输入方式：手机系统"
@@ -561,9 +578,10 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     }
 
     private fun showInputModeMenu() {
-        val modes = arrayOf("system", "whisper", "ime")
-        val names = arrayOf("手机系统听写", "Whisper 听写", "输入法听写")
+        val modes = arrayOf("system", "whisper", "ime", "tinyasr")
+        val names = arrayOf("手机系统听写", "Whisper 听写", "输入法听写", getString(R.string.tiny_title))
         val selected = when {
+            useTiny -> 3
             useIme -> 2
             useWhisper -> 1
             else -> 0
@@ -590,9 +608,9 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
                 .hideSoftInputFromWindow(b.etImeInput.windowToken, 0)
             b.etImeInput.clearFocus()
         }
-        useIme = mode == "ime"
-        useWhisper = mode == "whisper"
         App.prefs.voiceEngine = mode
+        if (mode == "tinyasr" || mode == "whisper") App.prefs.useTinyAsr = mode == "tinyasr"
+        syncEngine()
         refreshEngineUi()
         if (useIme) openImeInput()
     }
@@ -1295,6 +1313,14 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
     // ============================ Whisper 引擎模式（v1.7.0） ============================
 
     private fun startWhisper() {
+        if (useTiny) {
+            val code = App.prefs.tinyAsrLanguage
+            if (!TinyAsr.ready(this, code)) {
+                toast(getString(R.string.tiny_missing, LANG_DISPLAY[code] ?: code))
+                startActivity(Intent(this, AsrSettingsActivity::class.java))
+            } else reallyStartWhisper()
+            return
+        }
         // v1.20.0：原来这里是「没填 Key 就不让开始」。现在改成**提醒而不是拦截** ——
         // 自建/本地的 OpenAI 兼容语音服务（faster-whisper-server、whisper.cpp server 等）
         // 本来就不校验密钥，把用户拦在门外是错的。
@@ -1391,7 +1417,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
         audioRecord = record
         listening = true
         b.btnToggle.text = getString(R.string.voice_translate_btn_stop)
-        b.tvStatus.text = getString(R.string.voice_translate_t05)
+        b.tvStatus.text = getString(if (useTiny) R.string.tiny_listening else R.string.voice_translate_t05)
 
         // v1.24.0：Whisper 的 langHint 也按用户选的语言下发。传空串会让 Whisper 自己
         // 做语言检测，但它对短句检测很不稳，容易猜错并把整段带偏。
@@ -1437,22 +1463,31 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
         whisperMutex.withLock {
             if (!listening) return@withLock
             b.tvStatus.text = getString(R.string.voice_translate_t06)
-            val wav = withContext(Dispatchers.Default) { WavUtils.pcmToWav(pcm, sampleRate, 1) }
-            val whisper = WhisperClient(App.prefs.asrBaseUrl, App.prefs.asrApiKey, App.prefs.asrModel)
-            val response = whisper.transcribe(wav, langHint)
+            val response = if (useTiny) {
+                try {
+                    Result.success(TinyAsr.recognize(applicationContext, App.prefs.tinyAsrLanguage, pcm))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            } else {
+                val wav = withContext(Dispatchers.Default) { WavUtils.pcmToWav(pcm, sampleRate, 1) }
+                WhisperClient(App.prefs.asrBaseUrl, App.prefs.asrApiKey, App.prefs.asrModel).transcribe(wav, langHint)
+            }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val text = response.getOrElse { e ->
                 b.tvStatus.text = getString(R.string.voice_transcription_error, e.message?.take(60))
                 return@withLock
             }
             if (text.isBlank()) {
-                b.tvStatus.text = getString(R.string.voice_translate_t05)
+                b.tvStatus.text = getString(if (useTiny) R.string.tiny_listening else R.string.voice_translate_t05)
                 return@withLock
             }
             b.tvHeard.text = text
             b.tvStatus.text = getString(R.string.voice_translate_t04)
             translate(text, isFinal = true)
-            b.tvStatus.text = getString(R.string.voice_translate_t05)
+            b.tvStatus.text = getString(if (useTiny) R.string.tiny_listening else R.string.voice_translate_t05)
         }
     }
 
@@ -1653,7 +1688,8 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
 
     private val requests by lazy {
         VoiceRequests(lifecycleScope, { text ->
-            TranslatorFactory.current().translate(text, App.prefs.targetLang, App.prefs.sourceLang)
+            TranslatorFactory.current().translate(text, App.prefs.targetLang,
+                if (useTiny) App.prefs.tinyAsrLanguage else App.prefs.sourceLang)
         }, { result, final ->
             result.fold(
                 onSuccess = {
@@ -1686,6 +1722,7 @@ class VoiceTranslateActivity : BaseActivity(), RecognitionListener {
 
     override fun onResume() {
         super.onResume()
+        if (!listening) syncEngine()
         // v1.22.0：从"安装语音服务 / 系统设置"返回后要重查一次 ——
         // 用户很可能刚装完服务回来，提示条必须立刻消失，否则他会以为装了也没用。
         refreshEngineUi()

@@ -41,7 +41,11 @@ class Prefs(context: Context) {
      * 第 2、3 步都不是多余的：第 2 步是 Keystore 不可用时的正常路径，
      * 第 3 步是升级路径 —— 少了它，老用户升上来会看到所有密钥变成空。
      */
+    private val sessionSecrets = java.util.concurrent.ConcurrentHashMap<String, String>()
+    val hasTemporarySecrets get() = sessionSecrets.isNotEmpty()
+
     private fun getSecret(key: String, def: String = ""): String {
+        sessionSecrets[key]?.let { return it }
         spSecret.getString(key, null)?.let { raw ->
             if (!SecretStore.isEncrypted(raw)) return raw
             SecretStore.decrypt(raw)?.let { return it }
@@ -50,24 +54,23 @@ class Prefs(context: Context) {
         return sp.getString(key, def) ?: def
     }
 
-    /**
-     * 写敏感值（v1.18.0）。
-     *
-     * 加密不可用时**退回明文写进密钥文件**，而不是拒绝写入 ——
-     * 写不进去等于"用户填了密钥但翻译永远失败"，那是更糟的失败模式。
-     * 降级这件事通过 [secretStorageDegraded] 暴露给「诊断信息」，不静默假装成功。
-     */
+    // Never replace a persisted credential with plaintext on a transient Keystore failure.
     private fun putSecret(key: String, value: String) {
         val enc = SecretStore.encrypt(value)
-        spSecret.edit().apply {
-            if (enc != null) putString(key, enc) else putString(key, value)
-        }.apply()
+        if (enc == null) {
+            sessionSecrets[key] = value
+            return
+        }
+        spSecret.edit().putString(key, enc).apply()
+        sessionSecrets.remove(key)
         // 顺手清掉旧文件里的明文，避免"改了密钥但旧明文还留在那儿"
         if (sp.contains(key)) sp.edit().remove(key).apply()
     }
 
-    /** 密钥存储是否已降级为明文（供「诊断信息」展示，不静默）。 */
-    fun secretStorageDegraded(): Boolean = SecretStore.unavailable
+    fun hasLegacySecrets() = SENSITIVE_KEYS.any { key ->
+        !sp.getString(key, null).isNullOrEmpty() ||
+            spSecret.getString(key, null)?.let { it.isNotEmpty() && !SecretStore.isEncrypted(it) } == true
+    }
 
     /**
      * 按"偏好键"直接读一个字符串值（v1.26.0）。
@@ -110,6 +113,9 @@ class Prefs(context: Context) {
     internal fun readerConfiguration() = translationConfiguration()
         .minus(setOf(KEY_LIVE_ROI, KEY_GAME_DIALOGUE, KEY_GAME_MEMORY, "game_display", KEY_CACHE_ENABLED))
         .plus(KEY_SKIP_SAME_LANG to skipSameLanguage)
+        .plus("terms.book" to TermLibrary.raw("book"))
+        .plus("terms.comic" to TermLibrary.raw("comic"))
+        .plus("memory.revision" to TranslationMemory.revision)
 
     /** Compare stored credentials without decrypting them on every captured frame. Never log this snapshot. */
     fun translationConfiguration(): Map<String, Any?> {
@@ -121,7 +127,7 @@ class Prefs(context: Context) {
         )
         val normal = sp.all
         val secret = spSecret.all
-        return keys.associateWith { secret[it] ?: normal[it] } + mapOf("routing" to Experience.routing, "script" to Experience.script,
+        return keys.associateWith { sessionSecrets[it] ?: secret[it] ?: normal[it] } + mapOf("routing" to Experience.routing, "script" to Experience.script,
             "contextual" to Experience.contextual) +
             if (engine == "hymt-local") {
                 val file = HyMtModelStore.fileFor(HyMtQuant.fromId(hymtQuant))
@@ -139,18 +145,21 @@ class Prefs(context: Context) {
      * 而不是"删掉明文但没写进密文"，那等于直接丢密钥。
      */
     fun migrateSecrets() {
-        val pending = SENSITIVE_KEYS.filter { sp.contains(it) }
-        if (pending.isEmpty()) return
         var moved = 0
-        pending.forEach { key ->
-            val plain = sp.getString(key, null)
+        SENSITIVE_KEYS.forEach { key ->
+            val stored = spSecret.getString(key, null)
+            if (SecretStore.isEncrypted(stored)) {
+                if (sp.contains(key) && SecretStore.decrypt(stored!!) != null) sp.edit().remove(key).apply()
+                return@forEach
+            }
+            val plain = stored ?: sp.getString(key, null)
             if (plain.isNullOrEmpty()) {
-                sp.edit().remove(key).apply()
+                if (sp.contains(key)) sp.edit().remove(key).apply()
                 return@forEach
             }
             val enc = SecretStore.encrypt(plain) ?: return@forEach
-            spSecret.edit().putString(key, enc).apply()
-            sp.edit().remove(key).apply()
+            if (!spSecret.edit().putString(key, enc).commit()) return@forEach
+            if (sp.contains(key)) sp.edit().remove(key).apply()
             moved++
         }
         if (moved > 0) Log.i(TAG, "migrated $moved plaintext secret(s) to encrypted store")
@@ -420,7 +429,7 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putBoolean(KEY_GAME_DIALOGUE, value).apply()
 
     var ballQuickMenu: Boolean
-        get() = sp.getBoolean("ball_quick_menu", false)
+        get() = sp.getBoolean("ball_quick_menu", true)
         set(value) = sp.edit().putBoolean("ball_quick_menu", value).apply()
 
     /** 悬浮球模式：拖动悬浮球到文字上松手即翻译该处 */
@@ -487,6 +496,15 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putInt(KEY_PANEL_Y, value).apply()
 
     /** Whisper 语音识别：OpenAI 兼容 /v1/audio/transcriptions，语音翻译使用。 */
+    var useTinyAsr: Boolean
+        get() = sp.getBoolean("asr_tinyasr_enabled", false)
+        set(value) = sp.edit().putBoolean("asr_tinyasr_enabled", value).apply()
+
+    var tinyAsrLanguage: String
+        get() = sp.getString("asr_tinyasr_language", "ja")
+            ?.takeIf { it in com.hunter.screentranslator.api.TinyAsr.languages } ?: "ja"
+        set(value) = sp.edit().putString("asr_tinyasr_language", value).apply()
+
     var asrApiKey: String
         get() = getSecret(KEY_ASR_API_KEY)
         set(value) = putSecret(KEY_ASR_API_KEY, value)

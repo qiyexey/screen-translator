@@ -82,7 +82,7 @@ class SettingsActivity : BaseActivity() {
         val defaultAsrUrl = "https://api.openai.com/v1"
         val asrReady = App.prefs.asrApiKey.isNotBlank() ||
                 App.prefs.asrBaseUrl.trim().trimEnd('/') != defaultAsrUrl
-        b.tvAsrSummary.text = getString(
+        b.tvAsrSummary.text = if (App.prefs.useTinyAsr) getString(R.string.tiny_title) else getString(
             if (asrReady) R.string.settings_asr_summary_ready
             else R.string.settings_asr_summary_missing
         )

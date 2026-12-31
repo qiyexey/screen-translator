@@ -19,24 +19,27 @@ package com.hunter.screentranslator.util
  */
 object Glossary {
 
-    data class Entry(val source: String, val target: String)
+    data class Entry(val source: String, val target: String) {
+        internal val pattern by lazy { regexOf(this) }
+    }
 
     /** 条数上限：再多基本是误粘贴，而且每次翻译都要扫一遍 */
     const val MAX_ENTRIES = 500
 
     private val SEPARATORS = listOf("=>", "→", "＝", "=", "\t")
 
-    @Volatile private var cachedRaw: String? = null
-    @Volatile private var cachedEntries: List<Entry> = emptyList()
+    private val parsed = object : LinkedHashMap<String, List<Entry>>(8, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Entry>>) = size > 5
+    }
 
     /** 解析术语表文本；同一份文本只解析一次 */
-    fun parse(raw: String): List<Entry> {
-        if (raw == cachedRaw) return cachedEntries
+    @Synchronized fun parse(raw: String): List<Entry> {
+        parsed[raw]?.let { return it }
         val out = ArrayList<Entry>()
         for (line in raw.lineSequence()) {
             val t = line.trim()
             if (t.isEmpty() || t.startsWith("#")) continue
-            val sep = SEPARATORS.firstOrNull { it in t } ?: continue
+            val sep = SEPARATORS.filter { it in t }.minByOrNull { t.indexOf(it) } ?: continue
             val src = t.substringBefore(sep).trim()
             val dst = t.substringAfter(sep).trim()
             if (src.isNotEmpty() && dst.isNotEmpty()) out += Entry(src, dst)
@@ -44,8 +47,7 @@ object Glossary {
         }
         // 长词优先
         val sorted = out.distinctBy { it.source.lowercase() }.sortedByDescending { it.source.length }
-        cachedRaw = raw
-        cachedEntries = sorted
+        if (raw.length <= 512 * 1024) parsed[raw] = sorted
         return sorted
     }
 
@@ -64,24 +66,24 @@ object Glossary {
     /** 这段原文里出现了哪些术语 */
     fun matching(text: String, entries: List<Entry>): List<Entry> =
         if (entries.isEmpty() || text.isBlank()) emptyList()
-        else entries.filter { regexOf(it).containsMatchIn(text) }
+        else entries.filter { it.pattern.containsMatchIn(text) }
 
     /**
      * 把原文里的术语换成指定译文（传统机翻用）。
      * 长词先换；换进去的译文不会再被短词二次替换（按原文位置一次性拼装）。
      */
-    fun preReplace(text: String, entries: List<Entry>): String {
+    fun preReplace(text: String, entries: List<Entry>, replacement: (Entry, String) -> String = { e, _ -> e.target }): String {
         val hits = matching(text, entries)
         if (hits.isEmpty()) return text
         // 记录每个字符是否已被更长的术语占用
         val taken = BooleanArray(text.length)
         val spans = ArrayList<Triple<Int, Int, String>>()
         for (e in hits) {
-            for (m in regexOf(e).findAll(text)) {
+            for (m in e.pattern.findAll(text)) {
                 val r = m.range
                 if ((r.first..r.last).any { taken[it] }) continue
                 for (i in r) taken[i] = true
-                spans += Triple(r.first, r.last + 1, e.target)
+                spans += Triple(r.first, r.last + 1, replacement(e, m.value))
             }
         }
         if (spans.isEmpty()) return text

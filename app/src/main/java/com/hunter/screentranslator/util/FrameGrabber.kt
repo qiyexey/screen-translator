@@ -53,6 +53,8 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
     /** 取帧分辨率（VirtualDisplay 尺寸，通常小于屏幕） */
     var frameWidth = 0; private set
     var frameHeight = 0; private set
+    @Volatile internal var readingDisplay: ReadingDisplay? = null
+        private set
 
     @Volatile private var running = false
 
@@ -91,6 +93,7 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
             )
             frameWidth = fw
             frameHeight = fh
+            if (reading) readingDisplay = ReadingDisplay(sw, sh)
             running = true
             Log.i(TAG, "取帧会话已建立: 屏幕 ${sw}x$sh → 帧 ${fw}x$fh")
             true
@@ -222,9 +225,11 @@ class FrameGrabber(private val ctx: Context, private val reading: Boolean = fals
         val dm = screenMetrics()
         if (dm.widthPixels <= 0 || dm.heightPixels <= 0) return false
         val (fw, fh) = frameSizeFor(dm.widthPixels, dm.heightPixels)
-        if (fw == frameWidth && fh == frameHeight) return false
-
-        return replaceReader(vd, fw, fh, dm.densityDpi)
+        val geometry = if (reading) ReadingDisplay(dm.widthPixels, dm.heightPixels) else null
+        if (fw == frameWidth && fh == frameHeight && geometry == readingDisplay) return false
+        if (replaceReader(vd, fw, fh, dm.densityDpi)) readingDisplay = geometry
+        // Even when rebuilding fails, never read a buffer with stale screen coordinates.
+        return true
     }
 
     // Request a fresh buffer on the existing projection. Never replay the previous

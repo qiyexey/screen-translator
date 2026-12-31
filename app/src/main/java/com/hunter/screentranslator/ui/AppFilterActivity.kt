@@ -12,6 +12,7 @@ import com.hunter.screentranslator.api.LANG_DISPLAY
 import com.hunter.screentranslator.api.TranslationEngine
 import com.hunter.screentranslator.api.EngineReadiness
 import com.hunter.screentranslator.util.AppRule
+import com.hunter.screentranslator.util.ReadingProfiles
 import com.hunter.screentranslator.util.Scene
 import com.hunter.screentranslator.util.Experience
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -61,7 +62,12 @@ class AppFilterActivity : BaseActivity() {
             getString(R.string.v2_rule_reply, LANG_DISPLAY[rule.reply] ?: follow),
             "阅读引擎 · " + (TranslationEngine.entries.find { it.key == rule.engine }?.displayName ?: follow),
             "阅读源语言 · " + (sources[rule.source] ?: follow),
-            "智能排版 · " + state(rule.smart), "上下文翻译 · " + state(rule.context))
+            "智能排版 · " + state(rule.smart), "上下文翻译 · " + state(rule.context),
+            "混合识别 · " + state(rule.hybrid),
+            "应用术语库 · " + com.hunter.screentranslator.util.Glossary.parse(
+                Experience.store.getString("terms.app.${item.pkg}", "").orEmpty()).size + " 条",
+            if (ReadingProfiles.area(item.pkg) == null) "阅读区域 · 未保存" else "阅读区域 · 清除已保存选区",
+            if (Experience.store.contains("reader.style.${item.pkg}")) "阅读样式 · 恢复跟随全局" else "阅读样式 · 为此应用单独保存")
         MaterialAlertDialogBuilder(this).setTitle(item.label).setItems(options) { _, index ->
             val builder = MaterialAlertDialogBuilder(this).setTitle(item.label)
             if (index == 0) {
@@ -78,11 +84,40 @@ class AppFilterActivity : BaseActivity() {
                 builder.setTitle("阅读源语言").setItems((listOf(follow) + sources.values).toTypedArray()) { _, i ->
                     save(rule.copy(source = sources.keys.elementAtOrNull(i - 1).orEmpty()))
                 }
+            } else if (index == 8) {
+                startActivity(Intent(this, GlossaryActivity::class.java)
+                    .putExtra("appTerms", item.pkg).putExtra("appLabel", item.label))
+                return@setItems
+            } else if (index == 10) {
+                val key = "reader.style.${item.pkg}"
+                val reset = Experience.store.contains(key)
+                builder.setMessage(if (reset) "删除此应用的专属样式，改用全局样式？"
+                    else "以当前全局样式创建独立方案。阅读时双击悬浮球可调整字号和配色，OCR 也可手动选用。")
+                    .setPositiveButton(if (reset) "恢复全局" else "创建") { _, _ ->
+                        val style = if (reset) null else com.hunter.screentranslator.util.ReadingStyle.load(null).encode()
+                        Experience.store.edit().putString(key, style).apply()
+                        adapter.notifyDataSetChanged()
+                        refreshCount()
+                    }.setNegativeButton(android.R.string.cancel, null)
+            } else if (index == 9) {
+                if (ReadingProfiles.area(item.pkg) == null) {
+                    builder.setMessage("沉浸阅读时双击悬浮球，框选后再打开面板，点「记住区域」。")
+                        .setPositiveButton(android.R.string.ok, null)
+                } else builder.setMessage("以后打开此应用时恢复整屏阅读？")
+                    .setPositiveButton("清除") { _, _ ->
+                        ReadingProfiles.saveArea(item.pkg, null)
+                        adapter.notifyDataSetChanged()
+                        refreshCount()
+                    }.setNegativeButton(android.R.string.cancel, null)
             } else if (index >= 5) {
-                builder.setTitle(if (index == 5) "智能排版" else "上下文翻译")
+                builder.setTitle(listOf("智能排版", "上下文翻译", "混合识别 · 标准模式下在本机截屏补读图片")[index - 5])
                     .setItems(arrayOf(follow, "开启", "关闭")) { _, i ->
                         val selected = listOf(null, true, false)[i]
-                        save(if (index == 5) rule.copy(smart = selected) else rule.copy(context = selected))
+                        save(when (index) {
+                            5 -> rule.copy(smart = selected)
+                            6 -> rule.copy(context = selected)
+                            else -> rule.copy(hybrid = selected)
+                        })
                     }
             } else if (index == 3) {
                 val engines = TranslationEngine.entries.filter { App.prefs.readiness(it) is EngineReadiness.Ready }
@@ -144,6 +179,14 @@ class AppFilterActivity : BaseActivity() {
         loadApps()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (rules) {
+            adapter.notifyDataSetChanged()
+            refreshCount()
+        }
+    }
+
     private fun loadApps() {
         lifecycleScope.launch {
             all = withContext(Dispatchers.IO) {
@@ -182,7 +225,7 @@ class AppFilterActivity : BaseActivity() {
     private fun refreshCount() {
         if (all.isEmpty()) return
         if (rules) {
-            b.tvCount.text = getString(R.string.v2_rule_count, all.count { Experience.rule(it.pkg) != AppRule() })
+            b.tvCount.text = getString(R.string.v2_rule_count, all.count { ReadingProfiles.configured(it.pkg) })
             return
         }
         b.tvCount.text = if (App.prefs.appFilterMode == AppFilterMode.ALLOW && picked.isEmpty()) {
@@ -206,6 +249,10 @@ class AppFilterActivity : BaseActivity() {
             row.tvPackage.text = if (rules) listOfNotNull(modes[rule.scene.ordinal],
                 if (rule.source == "auto") "自动识别" else LANG_DISPLAY[rule.source],
                 LANG_DISPLAY[rule.target], LANG_DISPLAY[rule.reply],
+                if (Experience.store.contains("terms.app.${item.pkg}")) "专属术语" else null,
+                if (ReadingProfiles.area(item.pkg) != null) "固定区域" else null,
+                if (Experience.store.contains("reader.style.${item.pkg}")) "独立样式" else null,
+                rule.hybrid?.let { if (it) "混合识别" else "仅读文字" },
                 rule.smart?.let { if (it) "智能排版" else "普通排版" },
                 rule.context?.let { if (it) "结合上下文" else "逐句翻译" },
                 TranslationEngine.entries.find { it.key == rule.engine }?.displayName).joinToString(" · ") else item.pkg

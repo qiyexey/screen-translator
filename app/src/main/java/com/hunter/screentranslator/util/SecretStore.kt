@@ -60,8 +60,7 @@ internal object SecretStore {
      * Keystore 不可用（极少数定制 ROM）。
      *
      * 一旦置位就不再重试 —— 每次启动都去撞一遍没有意义，而且会让写操作变慢。
-     * 置位后退化为明文存储，并在 [Prefs] 里把这件事暴露给「诊断信息」，
-     * 而不是静默假装加密成功。
+     * 置位后新值仅在当前进程内使用，下次启动重新尝试。
      */
     @Volatile
     var unavailable: Boolean = false
@@ -104,7 +103,7 @@ internal object SecretStore {
         return gen.generateKey()
     }
 
-    /** 加密失败返回 null —— 调用方应退回明文写入，绝不能因此丢数据。 */
+    /** 加密失败返回 null，调用方保留已存配置。 */
     fun encrypt(plain: String): String? {
         if (plain.isEmpty()) return plain
         val key = secretKey() ?: return null
@@ -155,6 +154,6 @@ internal object SecretStore {
     private fun fail(t: Throwable) {
         unavailable = true
         lastError = "${t.javaClass.simpleName}: ${t.message}"
-        Log.e(TAG, "AndroidKeyStore unavailable, falling back to plaintext", t)
+        Log.e(TAG, "AndroidKeyStore unavailable, persistence disabled", t)
     }
 }

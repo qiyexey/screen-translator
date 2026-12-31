@@ -37,6 +37,8 @@ import com.hunter.screentranslator.util.CoverMotion
 import com.hunter.screentranslator.util.ReadingPatch
 import com.hunter.screentranslator.util.ReadingDelta
 import com.hunter.screentranslator.util.ReadingReview
+import com.hunter.screentranslator.util.ReadingFinePrint
+import com.hunter.screentranslator.util.GameTextImage
 import com.hunter.screentranslator.util.ReadingProbe
 import com.hunter.screentranslator.util.ReadingRole
 import com.hunter.screentranslator.api.Translator
@@ -61,15 +63,22 @@ internal class OcrReadingSession(
     private val scope: CoroutineScope,
     private val grabber: FrameGrabber,
     private val onReading: (Boolean) -> Unit,
-    private val stop: () -> Unit
+    private val stop: () -> Unit,
+    initialProfile: String? = null
 ) {
     private val wm = context.getSystemService(WindowManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
     private val lock = context.getSystemService(KeyguardManager::class.java)
+    // Screen space, never the navigation-bar-clipped overlay dimensions.
+    private val display get() = checkNotNull(grabber.readingDisplay)
     private val cover = RegionCoverView(context, immersive = true, projection = true) {}
     private var loop: Job? = null
     private val cache = com.hunter.screentranslator.util.ReadingCache()
-    private var area: com.hunter.screentranslator.util.ReadingArea? = null
+    @Volatile private var profile = initialProfile
+    private val profileSource get() = Experience.source(profile)
+    private val profileTarget get() = Experience.rule(profile).target.ifBlank { App.prefs.targetLang }
+    private val focus = java.util.concurrent.atomic.AtomicReference<com.hunter.screentranslator.util.ReadingArea?>()
+    @Volatile private var area = com.hunter.screentranslator.util.ReadingProfiles.area(profile)
     private var panel: com.hunter.screentranslator.overlay.ReadingPanel? = null
     private val peek = ReadingPeek()
     private var tapPending = false
@@ -160,14 +169,21 @@ internal class OcrReadingSession(
         loop = null
         cover.visibility = View.INVISIBLE
         button.visibility = View.GONE
-        panel = com.hunter.screentranslator.overlay.ReadingPanel(context, cover, null, App.prefs.targetLang,
+        panel = com.hunter.screentranslator.overlay.ReadingPanel(context, cover, profile, profileTarget,
             area, cache, { next ->
                 panel = null
                 area = next
                 cover.setLines(emptyList())
                 button.visibility = View.VISIBLE
                 if (unlocked() && !OverlayService.ownAppForeground) startReading() else pause()
-            }, stop)
+            }, stop, chooseProfile = { id ->
+                profile = id
+                area = com.hunter.screentranslator.util.ReadingProfiles.area(id)
+                panel = null
+                cover.setLines(emptyList())
+                button.visibility = View.VISIBLE
+                if (unlocked() && !OverlayService.ownAppForeground) startReading() else pause()
+            }, rescan = { focus.set(it) }, captureDisplay = { grabber.readingDisplay })
         panel?.show()
     }
 
@@ -179,6 +195,7 @@ internal class OcrReadingSession(
         panel = null
         peek.set(false, SystemClock.elapsedRealtime())
         cover.setPeek(false)
+        focus.set(null)
         cache.clear()
     }
 
@@ -209,7 +226,7 @@ internal class OcrReadingSession(
         updateButton(true)
         onReading(true)
         loop = scope.launch {
-            cover.readingStyle = com.hunter.screentranslator.util.ReadingStyle.load(null)
+            cover.readingStyle = com.hunter.screentranslator.util.ReadingStyle.load(profile)
             val tracing = android.util.Log.isLoggable("QingyiOcr", android.util.Log.DEBUG) &&
                 context.packageName == "com.hunter.screentranslator.preview" &&
                 context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -234,6 +251,7 @@ internal class OcrReadingSession(
             var idleSince = SystemClock.elapsedRealtime()
             var last: Page? = null
             val motion = ReadingMotion()
+            var geometry = display
             var coverMotion: CoverMotion? = null
             var patch: ReadingPatch? = null
             var patchSource: ReadingProbe? = null
@@ -275,6 +293,21 @@ internal class OcrReadingSession(
             suspend fun changed(): Boolean {
                 val frame = poll()
                 val now = SystemClock.elapsedRealtime()
+                if (geometry != display) {
+                    geometry = display
+                    last = null
+                    patch = null
+                    patchSource = null
+                    original = null
+                    coverMotion = null
+                    shifts = emptyMap()
+                    cover.visibility = View.INVISIBLE
+                    cover.setLines(emptyList())
+                    motion.awaitOriginal()
+                    waitingSince = now
+                    idleSince = now
+                    return true
+                }
                 if (frame != null) waitingSince = 0L
                 if (waitingSince != 0L) {
                     val wait = now - waitingSince
@@ -294,7 +327,7 @@ internal class OcrReadingSession(
                             RegionText("", r.left, r.top, r.right, r.bottom)
                         }, area)
                     }
-                    if (crop != null && old.width == cover.width && old.height == cover.height) {
+                    if (crop != null && old.width == display.width && old.height == display.height) {
                         val keep = visible.retainedIndices(crop, shifts.keys)
                         if (keep.isNotEmpty()) {
                             patch = crop
@@ -342,8 +375,8 @@ internal class OcrReadingSession(
                 val page = last
                 if (cover.visibility != View.VISIBLE) return true
                 if (base != null && page != null) {
-                    val w = cover.width
-                    val h = cover.height
+                    val w = display.width
+                    val h = display.height
                     val moved = withContext(Dispatchers.Default) {
                         shifts.mapNotNull { (i, prior) ->
                             ensureActive()
@@ -370,8 +403,8 @@ internal class OcrReadingSession(
                     val now = SystemClock.elapsedRealtime()
                     if (!motion.ready(now)) continue
 
-                    val w = cover.width
-                    val h = cover.height
+                    val w = display.width
+                    val h = display.height
                     val partial = patch
                     if (tracing) {
                         started = now
@@ -426,14 +459,13 @@ internal class OcrReadingSession(
                     val staged = mutableSetOf<Int>()
                     val canStage = partial == null && matches.isEmpty() && cover.visibility != View.VISIBLE
                     var progress: ReadingProgress? = null
-                    fun mask(r: Rect) = RegionText("", r.left * grabber.frameWidth / w - 3,
-                        r.top * grabber.frameHeight / h - 3, r.right * grabber.frameWidth / w + 3,
-                        r.bottom * grabber.frameHeight / h + 3)
+                    fun mask(r: Rect) = geometry.mask(RegionText("", r.left, r.top, r.right, r.bottom),
+                        grabber.frameWidth, grabber.frameHeight)
                     suspend fun invalidated(): Boolean {
                         val guard = progress ?: return changed()
                         val frame = poll()
                         val time = SystemClock.elapsedRealtime()
-                        if (w == cover.width && h == cover.height && !guard.moved(frame, time)) return false
+                        if (w == display.width && h == display.height && !guard.moved(frame, time)) return false
                         cover.visibility = View.INVISIBLE
                         cover.setLines(emptyList())
                         shifts = emptyMap()
@@ -445,7 +477,7 @@ internal class OcrReadingSession(
                         return true
                     }
                     fun showReady() {
-                        if (!canStage || translated.size == staged.size || w != cover.width || h != cover.height) return
+                        if (!canStage || translated.size == staged.size || w != display.width || h != display.height) return
                         val source = motion.reference ?: return
                         if (progress == null) {
                             cover.setLines(page.lines)
@@ -466,12 +498,12 @@ internal class OcrReadingSession(
                     if (missing.isNotEmpty()) {
                         trace("translate")
                         val translators = mutableMapOf<ReadingRole, Translator>()
-                        val src = App.prefs.sourceLang
-                        val dst = App.prefs.targetLang
+                        val src = profileSource
+                        val dst = profileTarget
                         val valid = coroutineScope {
                             val request = async {
                                 page.presentation.plan.render(missing, cache, { role, text ->
-                                    val translator = translators.getOrPut(role) { TranslatorFactory.reading(role) }
+                                    val translator = translators.getOrPut(role) { TranslatorFactory.reading(role, profile) }
                                     coroutineContext.ensureActive()
                                     check(unlocked())
                                     withContext(Dispatchers.IO) { translator.translate(text, dst, sourceLang = src) }
@@ -509,7 +541,7 @@ internal class OcrReadingSession(
                         continue
                     }
                     if (!unlocked()) break
-                    if (w != cover.width || h != cover.height) {
+                    if (w != display.width || h != display.height) {
                         trace("resized")
                         continue
                     }
@@ -602,14 +634,14 @@ internal class OcrReadingSession(
     // Local-only check. Never send a captured translation to an engine. If a
     // new label appears we still use a clean frame for the real translation.
     private suspend fun recognizeScreen(frame: Bitmap, model: String) = ScreenOcr.recognize(
-        frame, model, autoScript = App.prefs.sourceLang == "auto" && Experience.script == 0
+        frame, model, autoScript = profileSource == "auto" && Experience.script == 0
     )
 
     private suspend fun hasNewText(change: RegionText, visible: CoverMotion, previous: Page?): Boolean {
-        if (previous == null || previous.width != cover.width || previous.height != cover.height) return true
+        if (previous == null || previous.width != display.width || previous.height != display.height) return true
         val selection = area
-        val target = App.prefs.targetLang
-        val model = ScreenOcr.model(App.prefs.sourceLang, target, Experience.script)
+        val target = profileTarget
+        val model = ScreenOcr.model(profileSource, target, Experience.script)
         val skipSame = App.prefs.skipSameLanguage
         return withContext(Dispatchers.Default) {
             val width = grabber.frameWidth
@@ -687,10 +719,63 @@ internal class OcrReadingSession(
         return rows.sortedWith(compareBy({ it.box.top }, { it.box.left }))
     }
 
+    /** One local retry on a clean frame. Keep the normal pass and all selection filters. */
+    private suspend fun reread(frame: Bitmap, language: String, rows: List<OcrEngine.Line>,
+                               selection: com.hunter.screentranslator.util.ReadingArea): List<OcrEngine.Line> {
+        val r = selection.scaled(frame.width, frame.height) ?: return rows
+        val w = r.right - r.left
+        val h = r.bottom - r.top
+        if (minOf(w, h) < 8) return rows
+        val factor = ReadingFinePrint.scale(w, h)
+        if (factor < 2) {
+            withContext(Dispatchers.Main) {
+                if (loop?.isActive == true) Toast.makeText(context, "请缩小框选范围，建议一次选一两行", Toast.LENGTH_SHORT).show()
+            }
+            return rows
+        }
+        val enlarged = Bitmap.createBitmap(w * factor, h * factor, Bitmap.Config.ARGB_8888)
+        try {
+            android.graphics.Canvas(enlarged).drawBitmap(frame, Rect(r.left, r.top, r.right, r.bottom),
+                Rect(0, 0, enlarged.width, enlarged.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            val found = recognizeScreen(enlarged, language).toMutableList()
+            // Dark cards and low-contrast captions often need the opposite polarity.
+            // Only the manually selected crop incurs this second local pass.
+            val pixels = IntArray(w * h)
+            frame.getPixels(pixels, 0, w, r.left, r.top, w, h)
+            if (GameTextImage.enhance(pixels)) {
+                val normalized = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+                try {
+                    android.graphics.Canvas(enlarged).drawBitmap(normalized, null,
+                        Rect(0, 0, enlarged.width, enlarged.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                    for (candidate in recognizeScreen(enlarged, language)) {
+                        if (found.none { Rect.intersects(it.box, candidate.box) }) found.add(candidate)
+                    }
+                } finally {
+                    normalized.recycle()
+                }
+            }
+            val fresh = found.mapNotNull { item ->
+                val b = item.box
+                if (b.left <= 0 || b.top <= 0 || b.right >= enlarged.width || b.bottom >= enlarged.height ||
+                    item.text.isBlank()) return@mapNotNull null
+                val box = Rect(r.left + b.left / factor, r.top + b.top / factor,
+                    r.left + (b.right + factor - 1) / factor, r.top + (b.bottom + factor - 1) / factor)
+                if (rows.any { Rect.intersects(it.box, box) }) null else item.copy(box = box)
+            }
+            return (rows + fresh).sortedWith(compareBy({ it.box.top }, { it.box.left }))
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            return rows
+        } finally {
+            enlarged.recycle()
+        }
+    }
+
     private suspend fun scanPatch(frame: Bitmap, language: String, patch: ReadingPatch, previous: Page): List<OcrEngine.Line>? {
         val b = patch.box
         val updated = ReadingReview.review(frame, recognizeScreen(frame, language), language,
-            App.prefs.sourceLang == "auto" && Experience.script == 0).map { line ->
+            profileSource == "auto" && Experience.script == 0).map { line ->
             line.copy(box = Rect(line.box).apply { offset(b.left, b.top) })
         }
         // A new line may extend beyond the old text bounds. Retry on a clean frame.
@@ -707,9 +792,9 @@ internal class OcrReadingSession(
     }
 
     private suspend fun readPage(previous: Page?, patch: ReadingPatch?, tracing: Boolean): Page? {
-        val w = cover.width
-        val h = cover.height
-        if (w <= 0 || h <= 0 || !unlocked()) return null
+        val w = display.width
+        val h = display.height
+        if (cover.width <= 0 || cover.height <= 0 || !unlocked()) return null
         // Acquire under a non-cancellable owner so a cancelled handoff cannot leak the bitmap.
         val crop = patch?.box?.let { Rect(it.left, it.top, it.right, it.bottom) }
         val frame = withContext(NonCancellable) {
@@ -717,7 +802,7 @@ internal class OcrReadingSession(
         } ?: return null
         try {
             coroutineContext.ensureActive()
-            val language = ScreenOcr.model(App.prefs.sourceLang, App.prefs.targetLang, Experience.script)
+            val language = ScreenOcr.model(profileSource, profileTarget, Experience.script)
             val fw = patch?.width ?: frame.width
             val fh = patch?.height ?: frame.height
             if (fw != grabber.frameWidth || fh != grabber.frameHeight) return null
@@ -728,6 +813,7 @@ internal class OcrReadingSession(
                     frame.getPixels(buffer, 0, frame.width, 0, top, frame.width, count)
                 }
             }
+            val retrySelection = if (patch == null) focus.getAndSet(null) else null
             val rows = withContext(NonCancellable + Dispatchers.Default) {
                 if (tracing && patch == null) {
                     val probe = ReadingProbe.columns(frame.width, frame.height) { x ->
@@ -735,9 +821,11 @@ internal class OcrReadingSession(
                     }
                     android.util.Log.i("QingyiOcr", "stage=snapshot uniform=${probe.nearlyUniform()}")
                 }
-                val auto = App.prefs.sourceLang == "auto" && Experience.script == 0
+                val auto = profileSource == "auto" && Experience.script == 0
                 if (patch == null) {
-                    val raw = scan(frame, language, requireNotNull(delta), previous)
+                    val request = retrySelection
+                    val initial = scan(frame, language, requireNotNull(delta), previous)
+                    val raw = if (request == null) initial else reread(frame, language, initial, request)
                     val old = previous?.rows.orEmpty()
                     val reused = if (old.isEmpty()) emptySet() else {
                         val retained = old.associateBy { it.box }
@@ -748,7 +836,7 @@ internal class OcrReadingSession(
                 } else scanPatch(frame, language, patch, requireNotNull(previous))
             } ?: return null
             coroutineContext.ensureActive()
-            if (cover.width != w || cover.height != h) return null
+            if (display.width != w || display.height != h) return null
             val pos = IntArray(2)
             button.getLocationOnScreen(pos)
             val nodes = rows.map {
@@ -760,7 +848,7 @@ internal class OcrReadingSession(
                     (it.top + it.bottom) / 2 in pos[1]..(pos[1] + size)
             }
             val eligible = if (area == null) nodes else nodes.filter { area?.allows(it, w, h) == true }
-            val labels = ImmersivePage.select(ScreenOcr.separate(eligible), w, h, App.prefs.targetLang, App.prefs.skipSameLanguage,
+            val labels = ImmersivePage.select(ScreenOcr.separate(eligible), w, h, profileTarget, App.prefs.skipSameLanguage,
                 area, japaneseOcr = language == "ja")
             val opacity = cover.wmParams.alpha
             return withContext(Dispatchers.Default) {
@@ -778,7 +866,26 @@ internal class OcrReadingSession(
                         if (!crop.contains(sample)) return@withContext null
                         sample.offset(-crop.left, -crop.top)
                     }
-                    val old = prior[label]?.takeIf { delta?.unchanged(previous?.delta, sample.top, sample.bottom) == true }
+                    val room = ReadingFinePrint.room(label, nodes, h,
+                        (12 * cover.resources.displayMetrics.density).roundToInt())
+                    if (room > 0) {
+                        val max = minOf(y(room), sample.top, frame.height - sample.bottom)
+                        val pad = ReadingFinePrint.blankPadding(sample.width(), max) { step, above, pixels ->
+                            val at = if (above) sample.top - step else sample.bottom + step - 1
+                            frame.getPixels(pixels, 0, pixels.size, sample.left, at, pixels.size, 1)
+                        }
+                        val dy = minOf(room, pad * h / fh)
+                        if (dy > 0 && area?.allows(label.copy(top = label.top - dy,
+                                bottom = label.bottom + dy), w, h) != false) {
+                            box.inset(0, -dy)
+                            sample.inset(0, -pad)
+                        }
+                    }
+                    // Animation elsewhere on this horizontal band must not change this row's type or ink.
+                    val old = prior[label]?.takeIf {
+                        it.box == box && delta?.sameLabel(previous?.delta, RegionText("", sample.left, sample.top,
+                            sample.right, sample.bottom)) == true
+                    }
                     val look = if (old != null) old else {
                         val sampleLook = frame.appearance(sample, opacity, immersive = true)
                         val source = sampleLook.type?.let {
@@ -794,8 +901,8 @@ internal class OcrReadingSession(
                     val extra = if (centered || area != null) 0 else frame.blankRight(sample, look.ink, x(limit) - (crop?.left ?: 0)) * w / fw
                     look.copy(extra = extra, centered = centered)
                 }
-                Page(labels, ReadingPresentation(labels, lines, w, App.prefs.targetLang,
-                    cover.resources.displayMetrics.density, ocr = true), delta, rows, w, h, opacity)
+                Page(labels, ReadingPresentation(labels, lines, w, profileTarget,
+                    cover.resources.displayMetrics.density, ocr = true, pkg = profile), delta, rows, w, h, opacity)
             }
         } finally {
             frame.recycle()

@@ -1,5 +1,10 @@
 package com.hunter.screentranslator.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts
+import com.hunter.screentranslator.api.TinyAsr
+import com.hunter.screentranslator.util.TalkRecorder
 import android.os.Bundle
 import android.os.LocaleList
 import android.view.Gravity
@@ -27,6 +32,94 @@ import kotlinx.coroutines.*
 class FaceTalkActivity : BaseActivity() {
     private lateinit var top: Side
     private lateinit var bottom: Side
+    private var pending: Side? = null
+    private var active: Side? = null
+    private var recorder: TalkRecorder? = null
+    private var dictation: Job? = null
+    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val side = pending
+        pending = null
+        if (side != null && granted) dictate(side)
+        else if (!granted) toast("麦克风权限未开启，仍可使用输入法")
+    }
+
+    private fun dictate(side: Side) {
+        if (active != null) {
+            if (active == side) recorder?.finish()
+            return
+        }
+        val code = side.lang
+        if (code !in TinyAsr.languages) return toast("该语言暂不支持 TinyASR，请使用输入法")
+        if (!TinyAsr.ready(this, code)) {
+            val size = TinyAsr.remaining(this, code)
+            if (size == 0) return toast(getString(R.string.tiny_unavailable))
+            MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.tiny_missing, LANG_DISPLAY[code] ?: code))
+                .setMessage("仅下载本侧需要的模型，不改变其他页面的听写语言。下载完成后再点 TinyASR 开始。")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(getString(R.string.tiny_download, size / 1_000_000.0)) { _, _ ->
+                    runTurn(side) {
+                        side.tiny.text = getString(R.string.talk_percent, 0)
+                        TinyAsr.download(applicationContext, code) { side.tiny.text = getString(R.string.talk_percent, it) }
+                        toast(getString(R.string.tiny_ready))
+                    }
+                }.show()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pending = side
+            microphone.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        Speaker.stop()
+        WindowCompat.getInsetsController(window, side.input).hide(WindowInsetsCompat.Type.ime())
+        runTurn(side) {
+            val mic = TalkRecorder()
+            recorder = mic
+            side.tiny.isEnabled = true
+            side.tiny.setText(R.string.talk_finish)
+            val pcm = mic.capture()
+            recorder = null
+            side.tiny.isEnabled = false
+            side.tiny.setText(R.string.talk_recognizing)
+            val text = if (pcm.size < 3200) "" else TinyAsr.recognize(applicationContext, code, pcm)
+            currentCoroutineContext().ensureActive()
+            if (text.isBlank()) toast("没有听清，请再说一次")
+            else {
+                if (side.input.text.isNotBlank() && code !in listOf("zh", "zh-TW", "ja")) side.input.append(" ")
+                side.input.append(text)
+            }
+        }
+    }
+
+    private fun runTurn(side: Side, action: suspend () -> Unit) {
+        if (active != null) return
+        active = side
+        top.lock(true)
+        bottom.lock(true)
+        dictation = lifecycleScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(getString(R.string.voice_transcription_error, e.message?.take(80)))
+            } finally {
+                recorder = null
+                active = null
+                top.lock(false)
+                bottom.lock(false)
+            }
+        }
+    }
+
+    override fun onPause() {
+        if (recorder != null) {
+            recorder?.finish()
+            dictation?.cancel()
+        }
+        super.onPause()
+    }
     private fun button(title: Int, filled: Boolean = false, click: () -> Unit) = MaterialButton(this, null,
         if (filled) com.google.android.material.R.attr.materialButtonStyle
         else com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
@@ -89,6 +182,23 @@ class FaceTalkActivity : BaseActivity() {
         val submit = button(R.string.talk_submit, filled = true) {
             if (task?.isActive == true) cancelRequest() else translate()
         }.apply { setIconResource(R.drawable.ic_translate) }
+        private val keyboard = button(R.string.talk_mic) { openKeyboard() }
+        val tiny = button(R.string.talk_tiny) { dictate(this) }
+        private val speak = button(R.string.talk_speak) {
+            Speaker.speak(ctx, output.text.toString(), lang)
+        }.apply {
+            setIconResource(R.drawable.ic_volume)
+            isEnabled = false
+        }
+        fun lock(busy: Boolean) {
+            language.isEnabled = !busy
+            speak.isEnabled = !busy && output.text.isNotBlank()
+            tiny.isEnabled = !busy
+            keyboard.isEnabled = !busy
+            input.isEnabled = !busy
+            submit.isEnabled = !busy
+            if (!busy) tiny.setText(R.string.talk_tiny)
+        }
         var task: Job? = null
         init {
             updateLanguage()
@@ -96,20 +206,15 @@ class FaceTalkActivity : BaseActivity() {
             wrap.addView(layout)
             val row = LinearLayout(ctx)
             row.cell(language)
-            val speak = button(R.string.talk_speak) {
-                Speaker.speak(ctx, output.text.toString(), lang)
-            }.apply {
-                setIconResource(R.drawable.ic_volume)
-                isEnabled = false
-            }
             output.doAfterTextChanged {
-                speak.isEnabled = !it.isNullOrBlank()
-                output.textSize = if (speak.isEnabled) 24f else 16f
-                output.gravity = if (speak.isEnabled) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
-                output.setBackgroundResource(if (speak.isEnabled) R.drawable.bg_result_card else 0)
+                speak.isEnabled = active == null && !it.isNullOrBlank()
+                val hasText = !it.isNullOrBlank()
+                output.textSize = if (hasText) 24f else 16f
+                output.gravity = if (hasText) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
+                output.setBackgroundResource(if (hasText) R.drawable.bg_result_card else 0)
                 output.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSecondaryContainer))
                 output.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                    0, if (speak.isEnabled) 0 else R.drawable.ic_conversation, 0, 0
+                    0, if (hasText) 0 else R.drawable.ic_conversation, 0, 0
                 )
                 output.compoundDrawablePadding = dp(8)
             }
@@ -119,7 +224,9 @@ class FaceTalkActivity : BaseActivity() {
             layout.addView(input)
             val controls = LinearLayout(ctx)
             controls.setPadding(0, dp(6), 0, 0)
-            controls.cell(button(R.string.talk_mic) { openKeyboard() }.apply { setIconResource(R.drawable.ic_mic) })
+            controls.cell(keyboard)
+            controls.cell(tiny)
+            tiny.setIconResource(R.drawable.ic_mic)
             controls.cell(submit)
             layout.addView(controls)
         }
@@ -149,6 +256,7 @@ class FaceTalkActivity : BaseActivity() {
         }
         private fun updateLanguage() {
             language.text = LANG_DISPLAY[lang]
+            tiny.visibility = if (lang in TinyAsr.languages) View.VISIBLE else View.GONE
             input.imeHintLocales = LocaleList(Speaker.localeOf(lang))
         }
         private fun openKeyboard() {

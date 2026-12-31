@@ -9,6 +9,7 @@
 退出码 0 = 全部通过。
 """
 
+from collections import Counter
 import io
 import os
 import re
@@ -153,11 +154,19 @@ check(
     not bad,
     "漏改：" + ", ".join(bad),
 )
-for fn, expected in (("translate", 15), ("translateImage", 6)):
-    found = sum(method == fn for _, _, method in impls)
-    check("%s 的实现数符合预期（%d）" % (fn, expected), found == expected, "实际 %d 个" % found)
+common = "CachingTranslator ClaudeTranslator FallbackTranslator GlossaryTranslator OpenAICompatibleTranslator Usage"
+text_only = ("BaiduTranslator BingWebTranslator CaiyunTranslator DeepLTranslatorEngine GoogleTranslator "
+             "HyMtLocalTranslator MicrosoftTranslator ProtectedTerms SmartTranslator Usage")
+for fn, required in (("translate", common + " " + text_only), ("translateImage", common)):
+    found = Counter(name for name, _, method in impls if method == fn)
+    missing = Counter(name + ".kt" for name in required.split()) - found
+    check("%s 必需实现完整（共 %d 个）" % (fn, sum(found.values())), not missing,
+          "缺少：" + ", ".join(missing.elements()))
 check("智能调度引擎已接入文字翻译",
       any(name == "SmartTranslator.kt" and fn == "translate" for name, _, fn in impls))
+protected = read("java/com/hunter/screentranslator/api/ProtectedTerms.kt")
+check("术语保护的直接转发和占位替换都保留源语言",
+      all("delegate.translate(%s, targetLang, sourceLang)" % arg in protected for arg in ("text", "masked")))
 
 # ------------------------------------------------- 3. 缓存作用域已并入源语言
 caching = read("java/com/hunter/screentranslator/api/CachingTranslator.kt")

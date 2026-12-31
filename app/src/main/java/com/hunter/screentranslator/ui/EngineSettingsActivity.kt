@@ -117,7 +117,7 @@ class EngineSettingsActivity : BaseActivity() {
             // 换了配置就从主引擎重新开始试，不沿用旧配置的熔断状态
             FallbackTranslator.reset()
             refreshFallbackHint(App.prefs.fallbackEngine)
-            toast(getString(R.string.common_t10))
+            toast(getString(if (App.prefs.hasTemporarySecrets) R.string.secret_session else R.string.common_t10))
         }
 
         b.btnTestTranslate.setOnClickListener {
@@ -302,17 +302,17 @@ class EngineSettingsActivity : BaseActivity() {
      * 原来这段只讲本地大模型。但用户反馈里有一类问题与翻译质量无关，且恰好是
      * 本次密钥加密改造**引入的新失败模式**，必须能被诊断信息看见，否则只能靠猜：
      *
-     * - **密钥存储是否降级成明文**：极少数定制 ROM 的 AndroidKeyStore 不可用，
-     *   此时会退回明文写入。这是"如实说明"而不是静默失败 —— 用户应当知道自己
-     *   的密钥当前没有加密。
+     * - 检查系统密钥库状态、临时密钥及尚未迁移的历史明文。
      * - **本机有没有崩溃记录**：CrashLog 只写本地、不联网、不上报，
      *   所以必须由用户主动导出。没有这一段，那份记录永远不会被看到。
      */
     private fun buildDiagExtras(): String = buildString {
         append("\n\n【密钥与崩溃（v1.18.0）】\n")
         append("密钥存储：")
-        if (SecretStore.unavailable) {
-            append("⚠️ 已降级为明文（AndroidKeyStore 不可用）")
+        if (SecretStore.unavailable || App.prefs.hasTemporarySecrets || App.prefs.hasLegacySecrets()) {
+            if (SecretStore.unavailable) append("系统密钥库不可用。")
+            if (App.prefs.hasTemporarySecrets) append(getString(R.string.secret_session))
+            if (App.prefs.hasLegacySecrets()) append("检测到旧版明文密钥，重启后将重试加密。")
             SecretStore.lastError?.let { append(" — ").append(it) }
         } else {
             append("AndroidKeyStore AES-GCM 正常")

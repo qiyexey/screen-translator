@@ -489,7 +489,7 @@ class ReadingBookActivity : BaseActivity() {
                             }
                             require(lines.isNotEmpty())
                             val slots = if (i == index) render(lines) else emptyList()
-                            val translator = TranslatorFactory.current()
+                            val translator = TranslatorFactory.book()
                             val translated = mutableListOf<String>()
                             for (group in PageText.pages(lines)) {
                                 val offset = translated.size
@@ -757,7 +757,7 @@ class ReadingBookActivity : BaseActivity() {
                 return DocumentText(lines, rows, values, engine)
             }
         }
-        val translator = if (comics) TranslatorFactory.comic() else TranslatorFactory.current()
+        val translator = if (comics) TranslatorFactory.comic() else TranslatorFactory.book()
         val values = mutableListOf<String>()
         for (group in PageText.pages(lines)) {
             currentCoroutineContext().ensureActive()

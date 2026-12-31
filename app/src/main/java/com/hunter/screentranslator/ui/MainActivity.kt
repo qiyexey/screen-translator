@@ -6,6 +6,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.hunter.screentranslator.service.LiveTranslateService
+import com.hunter.screentranslator.service.CaptionService
 import com.hunter.screentranslator.service.LiveTranslateService.Phase
 import kotlinx.coroutines.launch
 import android.content.Intent
@@ -62,6 +63,7 @@ class MainActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingSmart = savedInstanceState?.getBoolean("smart_capture") == true
+        pendingProfile = savedInstanceState?.getString("ocr_profile")
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
         EdgeToEdge.install(this)
@@ -176,9 +178,11 @@ class MainActivity : BaseActivity() {
         App.prefs.overlayEnabled && isAccessibilityEnabled() && Settings.canDrawOverlays(this)
 
     private var pendingSmart = false
+    private var pendingProfile: String? = null
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("smart_capture", pendingSmart)
+        outState.putString("ocr_profile", pendingProfile)
         super.onSaveInstanceState(outState)
     }
 
@@ -187,12 +191,16 @@ class MainActivity : BaseActivity() {
     ) { result ->
         val data = result.data
         val smart = pendingSmart
+        val profile = pendingProfile
+        pendingProfile = null
         pendingSmart = false
         if (result.resultCode != RESULT_OK || data == null) {
             toast(getString(R.string.live_translate_t22))
+        } else if (CaptionService.running) {
+            toast(getString(R.string.v2_caption_busy))
         } else if (Settings.canDrawOverlays(this) && LiveTranslateService.state.value.phase == Phase.STOPPED) {
             runCatching {
-                LiveTranslateService.startCapture(this, result.resultCode, data, ocr = true)
+                LiveTranslateService.startCapture(this, result.resultCode, data, ocr = true, profile = profile)
                 ReadingMode.selected = if (smart) ReadingMode.SMART else ReadingMode.OCR
                 refreshHero()
                 updateStatus()
@@ -292,12 +300,17 @@ class MainActivity : BaseActivity() {
     }
 
     private fun showOcrGuide(smart: Boolean) {
+        if (CaptionService.running) {
+            toast(getString(R.string.v2_caption_busy))
+            return
+        }
         if (LiveTranslateService.state.value.phase != Phase.STOPPED) {
             toast(getString(R.string.mode_ocr_conflict))
             return
         }
+        val profiles = com.hunter.screentranslator.util.ReadingProfiles.choices()
         val readiness = App.prefs.readiness()
-        if (readiness is com.hunter.screentranslator.api.EngineReadiness.NotReady) {
+        if (profiles.isEmpty() && readiness is com.hunter.screentranslator.api.EngineReadiness.NotReady) {
             dialog().setMessage(readiness.reason).setPositiveButton(R.string.mode_engine) { _, _ ->
                 b.btnEngineQuick.performClick()
             }.setNegativeButton(android.R.string.cancel, null).show()
@@ -305,8 +318,22 @@ class MainActivity : BaseActivity() {
         }
         val allowed = Settings.canDrawOverlays(this)
         val intro = if (smart) getString(R.string.smart_ocr_reason) + "\n\n" else ""
+        val picker = if (profiles.isEmpty() || !allowed) null else android.widget.Spinner(this).apply {
+            val options = listOf("本次 OCR · 全局设置") + profiles.map { pkg ->
+                val name = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)) }
+                    .getOrDefault(pkg)
+                "$name · ${com.hunter.screentranslator.util.ReadingProfiles.engineLabel(pkg)}"
+            }
+            adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, options)
+            contentDescription = "本次 OCR 阅读方案"
+        }
         val guide = dialog().setTitle(if (smart) R.string.smart_ocr else R.string.mode_ocr)
             .setMessage(intro + getString(R.string.mode_ocr_help))
+        if (picker != null) guide.setView(android.widget.FrameLayout(this).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, 0, pad, 0)
+            addView(picker, -1, pad * 3)
+        })
         if (smart) {
             guide.setNeutralButton(R.string.smart_reset) { _, _ ->
                 showNodeGuide(ReadingMode.STANDARD, getString(R.string.mode_standard))
@@ -318,7 +345,18 @@ class MainActivity : BaseActivity() {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
                 } else {
                     val manager = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                    val selected = profiles.getOrNull((picker?.selectedItemPosition ?: 0) - 1)
+                    val status = com.hunter.screentranslator.util.ReadingProfiles.readiness(selected)
+                    if (status is com.hunter.screentranslator.api.EngineReadiness.NotReady) {
+                        toast(status.reason)
+                        return@setPositiveButton
+                    }
+                    if (CaptionService.running) {
+                        toast(getString(R.string.v2_caption_busy))
+                        return@setPositiveButton
+                    }
                     pendingSmart = smart
+                    pendingProfile = selected
                     capturePermission.launch(manager.createScreenCaptureIntent())
                 }
             }.setNegativeButton(android.R.string.cancel, null).show()

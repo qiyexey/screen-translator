@@ -25,6 +25,7 @@ import com.hunter.screentranslator.api.TranslatorFactory
 import com.hunter.screentranslator.util.Experience
 import com.hunter.screentranslator.util.Paper
 import com.hunter.screentranslator.util.ReadingArea
+import com.hunter.screentranslator.util.ReadingProfiles
 import com.hunter.screentranslator.util.ReadingStyle
 import com.hunter.screentranslator.util.Speaker
 import kotlinx.coroutines.CancellationException
@@ -44,7 +45,10 @@ internal class ReadingPanel(
     private val area: ReadingArea?,
     private val cache: MutableMap<String, String>,
     private val resume: (ReadingArea?) -> Unit,
-    private val stop: () -> Unit
+    private val stop: () -> Unit,
+    private val chooseProfile: ((String?) -> Unit)? = null,
+    private val rescan: ((ReadingArea) -> Unit)? = null,
+    private val captureDisplay: (() -> com.hunter.screentranslator.util.ReadingDisplay?)? = null
 ) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -132,8 +136,25 @@ internal class ReadingPanel(
             false -> "仅翻选区"
             null -> "整屏"
         }
-        body.addView(label("$mode · 本次阅读有效 · 框选时请包含完整文字", 12, muted))
-        if (pkg == null) body.actions("停止屏幕捕获" to { close(); stop() })
+        val saved = ReadingProfiles.area(pkg)
+        val state = when {
+            saved == null -> "本次阅读有效"
+            saved == area -> "已记住区域"
+            else -> "下次恢复已保存区域"
+        }
+        body.addView(label("$mode · $state · 框选时请包含完整文字", 12, muted))
+        if (pkg != null && (area != null || saved != null)) {
+            val remove = area == null || area == saved
+            body.actions((if (remove) "忘记已存区域" else "记住区域") to {
+                ReadingProfiles.saveArea(pkg, if (remove) null else area)
+                compare()
+            })
+        }
+        if (chooseProfile != null) {
+            body.actions("方案 · ${pkg?.let(::appName) ?: "全局"}" to { profiles() },
+                "局部重识别" to { select(false, true) })
+            body.actions("停止屏幕捕获" to { close(); stop() })
+        }
         else body.actions("翻译草稿" to {
             close()
             stop()
@@ -198,7 +219,7 @@ internal class ReadingPanel(
     private fun correct(line: RegionCoverView.Line, current: String) {
         if (editing) return
         val key = MemoryKey(source, target, line.original.trim())
-        val saved = TranslationMemory.find(key.original, source, target)
+        val saved = TranslationMemory.find(key.original, source, target, pkg)
         val input = EditText(ctx).apply {
             setText(current)
             setTextColor(-1)
@@ -214,14 +235,14 @@ internal class ReadingPanel(
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             setSelection(text.length)
         }
-        fun applyChange(remember: Boolean) {
+        fun applyChange(remember: Boolean, appOnly: Boolean = false) {
             val value = input.text.toString().trim()
             if (value.isEmpty() || value.length > 2000 || (remember && key.original.length > 2000)) {
                 input.error = "原文和译文需为 1 至 2000 个字符"
                 return
             }
             if (remember) {
-                TranslationMemory.save(key, value, null)
+                TranslationMemory.save(key.copy(pkg = if (appOnly) pkg else null), value, null)
                 // A new key will be generated for the saved translation on resume.
                 rows.filter { it.first.original.trim() == key.original }.forEach { cache.remove(it.first.translationKey) }
             } else cache[line.translationKey] = value
@@ -234,10 +255,11 @@ internal class ReadingPanel(
             addView(label("修改译文", 18, accent))
             addView(label(line.original, 14, muted).apply { maxLines = 4; ellipsize = android.text.TextUtils.TruncateAt.END })
             addView(input)
-            val tip = if (saved != null) "已有记忆，保存将替换原译法。" else "记住后，相同原文和语言设置会复用这条译法。"
+            val tip = if (saved != null) "已有记忆。应用记忆优先于全局记忆。" else "记住后，相同原文和语言设置会复用这条译法。"
             addView(label("「仅本次」只影响当前阅读中的相同上下文。$tip", 13, muted))
             actions("取消" to { dismissEditor() }, "仅本次" to { applyChange(false) },
-                (if (saved == null) "记住译法" else "更新记忆") to { applyChange(true) })
+                "全局记住" to { applyChange(true) })
+            if (pkg != null) actions("只为「${appName(pkg)}」记住" to { applyChange(true, true) })
         }
         val host = object : FrameLayout(ctx) {
             override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -341,17 +363,52 @@ internal class ReadingPanel(
         })
     }
 
-    private fun select(exclude: Boolean) {
+    private fun appName(id: String): String = runCatching {
+        val pm = ctx.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(id, 0)).toString()
+    }.getOrDefault(id)
+
+    private fun profiles() {
+        body.removeAllViews()
+        scroll.scrollTo(0, 0)
+        body.addView(label("选择本次 OCR 阅读方案", 18, accent))
+        body.addView(label("从「应用规则」配置语言、引擎和术语。选择后同时载入样式与已保存区域，替换当前选区。切换应用不会自动切换方案，也不会启用应用过滤。", 14, muted))
+        fun use(id: String?) {
+            val status = ReadingProfiles.readiness(id)
+            if (status is com.hunter.screentranslator.api.EngineReadiness.NotReady) {
+                Toast.makeText(ctx, status.reason, Toast.LENGTH_LONG).show()
+                return
+            }
+            close()
+            cache.clear()
+            chooseProfile?.invoke(id)
+        }
+        body.actions("全局设置" to { use(null) })
+        for (id in ReadingProfiles.choices()) {
+            val engine = ReadingProfiles.engineLabel(id)
+            body.actions("${appName(id)} · $engine\n$id" to { use(id) })
+        }
+    }
+
+    private fun select(exclude: Boolean, enhance: Boolean = false) {
         removeWindow()
+        val display = captureDisplay?.invoke()
         lateinit var picker: RegionSelectView
         picker = RegionSelectView(ctx, { rect ->
             val origin = IntArray(2)
             picker.getLocationOnScreen(origin)
             rect.offset(origin[0], origin[1])
-            finish(ReadingArea(rect.left, rect.top, rect.right, rect.bottom,
-                cover.width, cover.height, exclude))
+            val selection = if (captureDisplay == null) ReadingArea(rect.left, rect.top, rect.right, rect.bottom,
+                cover.width, cover.height, exclude) else display?.takeIf { it == captureDisplay.invoke() }
+                ?.selection(com.hunter.screentranslator.util.RegionText("", rect.left, rect.top, rect.right, rect.bottom), exclude)
+            if (selection == null) {
+                finish()
+                return@RegionSelectView
+            }
+            if (enhance) rescan?.invoke(selection)
+            finish(if (enhance) area else selection)
         }, { finish() })
-        picker.readingTip = if (exclude) "拖动排除区域 · 轻点取消" else "拖动选择阅读区域 · 轻点取消"
+        picker.readingTip = if (enhance) "框住漏识别的文字 · 放大重读一次" else if (exclude) "拖动排除区域 · 轻点取消" else "拖动选择阅读区域 · 轻点取消"
         picker.wmParams.type = type
         try {
             wm.addView(picker, picker.wmParams)

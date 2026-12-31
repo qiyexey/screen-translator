@@ -6,6 +6,13 @@ import kotlin.math.roundToInt
 /** Base caps in screen pixels, before the reader's own scale. An accessibility rectangle
  * can include several lines, padding, an icon or an entire card. Its height is not a font. */
 internal object ReadingFont {
+    /** A neighbouring line can move the median. Keep small changes, never mask a genuine resize. */
+    fun steady(previous: Int?, computed: Int, density: Float, measured: Int?): Int {
+        if (previous == null || previous <= 0) return computed
+        val tolerance = if (measured == null) minOf(2f * density, computed * .1f) else density
+        return if (abs(previous - computed) <= tolerance) previous else computed
+    }
+
     fun sizes(
         rows: List<RegionText>, measured: List<Int?>, roles: List<ReadingRole>, density: Float,
         ocr: Boolean, headings: Set<RegionText>, buttons: Set<RegionText>

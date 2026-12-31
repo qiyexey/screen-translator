@@ -11,6 +11,7 @@ internal object AppUpdates {
     const val RELEASES = "https://github.com/$REPO/releases"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
     private val version = Regex("""v?(\d+)\.(\d+)\.(\d+)""")
+    private val comparable = Regex(version.pattern + """(?:-(preview|beta|rc)\.?([0-9]+)?)?""", RegexOption.IGNORE_CASE)
     private val client by lazy {
         OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).followRedirects(false).build()
     }
@@ -21,7 +22,11 @@ internal object AppUpdates {
     }
 
     fun newer(tag: String, installed: String): Boolean {
-        fun parts(s: String) = requireNotNull(version.matchEntire(s)).groupValues.drop(1).map(String::toInt)
+        fun parts(s: String): List<Int> {
+            val groups = requireNotNull(comparable.matchEntire(s)).groupValues
+            val stage = listOf("preview", "beta", "rc", "").indexOf(groups[4].lowercase())
+            return groups.slice(1..3).map(String::toInt) + stage + (groups[5].toIntOrNull() ?: 0)
+        }
         val local = parts(installed)
         val remote = parts(tag)
         for (i in local.indices) if (remote[i] != local[i]) return remote[i] > local[i]

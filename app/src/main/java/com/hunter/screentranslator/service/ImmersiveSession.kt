@@ -3,6 +3,7 @@ package com.hunter.screentranslator.service
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.hunter.screentranslator.util.ReadingAnchor
 import android.os.Build
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -108,6 +109,7 @@ internal class ImmersiveSession(
         var samples: HybridReading.Samples? = null
         // Handles are valid only within this page. They do not participate in layout equality.
         val handles = mutableMapOf<RegionText, AccessibilityNodeInfo>()
+        val anchors = mutableMapOf<RegionText, ReadingAnchor>()
     }
 
     private fun hint(message: Int) = Toast.makeText(service, message, Toast.LENGTH_SHORT).show()
@@ -129,9 +131,11 @@ internal class ImmersiveSession(
             return
         }
         view.readingStyle = com.hunter.screentranslator.util.ReadingStyle.load(pkg)
+        area = com.hunter.screentranslator.util.ReadingProfiles.area(pkg)
         layer = view
         firstRead = true
-        hybrid = Build.VERSION.SDK_INT >= 30 && ReadingMode.effective == ReadingMode.STANDARD && Experience.hybridReading
+        hybrid = Build.VERSION.SDK_INT >= 30 && ReadingMode.effective == ReadingMode.STANDARD &&
+            (Experience.rule(pkg).hybrid ?: Experience.hybridReading)
         adaptive = ReadingMode.selected == ReadingMode.SMART && Experience.sceneAdaptation
         game = adaptive && runCatching {
             service.packageManager.getApplicationInfo(pkg, 0).category == android.content.pm.ApplicationInfo.CATEGORY_GAME
@@ -247,6 +251,7 @@ internal class ImmersiveSession(
     // No screenshots, new text requests or guessing from list indices while moving.
     private suspend fun trackedPage(page: Page, pkg: String, width: Int, height: Int): Page? {
         val rows = mutableListOf<RegionText>()
+        val anchors = mutableMapOf<RegionText, ReadingAnchor>()
         val handles = mutableMapOf<RegionText, AccessibilityNodeInfo>()
         val buttons = mutableSetOf<RegionText>()
         val headings = mutableSetOf<RegionText>()
@@ -258,14 +263,20 @@ internal class ImmersiveSession(
             if (node.isEditable || node.text?.toString()?.trim()?.lines()?.joinToString(" ") { it.trim() } != label.text) continue
             val box = Rect().also(node::getBoundsInScreen)
             if (!box.intersect(0, 0, width, height)) continue
-            val next = RegionText(label.text, box.left, box.top, box.right, box.bottom)
+            val raw = RegionText(label.text, box.left, box.top, box.right, box.bottom)
+            val anchor = page.anchors[label]
+            val next = if (anchor == null) raw else anchor.follow(raw) ?: continue
             if (area?.allows(next, width, height) == false) continue
             rows.add(next)
             handles[next] = node
+            if (anchor != null) anchors[next] = anchor
             if (label in page.buttons) buttons.add(next)
             if (label in page.headings) headings.add(next)
         }
-        return Page(page.window, rows, buttons, headings, scene = page.scene).also { it.handles.putAll(handles) }
+        return Page(page.window, rows, buttons, headings, scene = page.scene).also {
+            it.handles.putAll(handles)
+            it.anchors.putAll(anchors)
+        }
     }
 
     private fun followScroll() {
@@ -466,8 +477,17 @@ internal class ImmersiveSession(
         }
         visit(root, 0)
         if (sensitive) return null
+        val anchors = mutableMapOf<RegionText, ReadingAnchor>()
         val safe = nodes.filter { n ->
             !ImmersivePage.coversArtwork(n, images) && inputs.none { Rect.intersects(it, n.bounds()) }
+        }.map { row ->
+            val trimmed = ImmersivePage.avoidIcons(row, images)
+            if (trimmed != row) {
+                if (row in buttons) buttons.add(trimmed)
+                if (row in headings) headings.add(trimmed)
+                anchors[trimmed] = ReadingAnchor(row, trimmed.left - row.left, row.right - trimmed.right)
+            }
+            trimmed
         }
         val scene = if (adaptive) ReadingScene.detect(safe, images, width, height, game,
             inputs.isNotEmpty(), Experience.rule(pkg).scene == Scene.CHAT) else ReadingScene.GENERAL
@@ -487,7 +507,13 @@ internal class ImmersiveSession(
         fun selected(group: Set<RegionText>) = labels.filterTo(mutableSetOf()) { sources.getValue(it) in group }
         return Page(root.windowId, labels, selected(buttons), selected(headings),
             pictures, reserved, scene).also { page ->
-            for (label in labels) handles[sources.getValue(label)]?.let { page.handles[label] = it }
+            for (label in labels) {
+                val source = sources.getValue(label)
+                val anchor = anchors[source]
+                val node = handles[anchor?.original ?: source] ?: continue
+                page.handles[label] = node
+                if (anchor != null) page.anchors[label] = anchor
+            }
         }
     }
 
@@ -532,6 +558,7 @@ internal class ImmersiveSession(
         if (added.isEmpty()) return base
         val merged = base.copy(labels = (base.labels + added).sortedWith(compareBy({ it.top }, { it.left })))
         merged.handles.putAll(base.handles)
+        merged.anchors.putAll(base.anchors)
         merged.nativePage = base
         return merged
     }

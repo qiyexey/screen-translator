@@ -104,9 +104,17 @@ class OverlayBallView(
         visibility = GONE
     }.also { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
 
+    private var captionControls = false
     fun markImmersive(active: Boolean) {
-        restore.visibility = if (active) VISIBLE else GONE
-        contentDescription = if (active) context.getString(com.hunter.screentranslator.R.string.immersive_restore) else null
+        captionControls = !active && com.hunter.screentranslator.service.CaptionService.running
+        restore.setText(if (captionControls) com.hunter.screentranslator.R.string.video_cc
+            else com.hunter.screentranslator.R.string.immersive_original)
+        restore.visibility = if (active || captionControls) VISIBLE else GONE
+        contentDescription = when {
+            active -> context.getString(com.hunter.screentranslator.R.string.immersive_restore)
+            captionControls -> context.getString(com.hunter.screentranslator.R.string.video_settings)
+            else -> null
+        }
     }
 
     fun attachToWindow(wm: WindowManager) {
@@ -190,11 +198,11 @@ class OverlayBallView(
                     touchDownX = e.rawX
                     touchDownY = e.rawY
                     moved = false
-                    movingRestoreBall = restore.visibility == VISIBLE
+                    movingRestoreBall = !captionControls && restore.visibility == VISIBLE
                     longPressFired = false
                     // 轻微变实，提示"摸到了"
                     alpha = (styleAlpha + 1f) / 2f
-                    crosshair.visibility = if (movingRestoreBall) View.GONE else View.VISIBLE
+                    crosshair.visibility = if (movingRestoreBall || captionControls) View.GONE else View.VISIBLE
                     // 长按检测（500ms 未移动未松手）
                     val lp = Runnable {
                         longPressFired = true
@@ -237,6 +245,15 @@ class OverlayBallView(
                         if (movingRestoreBall) com.hunter.screentranslator.service.ScreenReaderService.instance?.peekReading(false)
                         longPressFired = false
                         alpha = styleAlpha
+                        return true
+                    }
+                    if (captionControls) {
+                        cancelGestures()
+                        alpha = styleAlpha
+                        if (!moved) {
+                            performClick()
+                            onBallClick()
+                        }
                         return true
                     }
                     if (!moved) {

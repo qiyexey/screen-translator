@@ -194,7 +194,7 @@ class LiveTranslateService : Service() {
                     val scene = GameScene.detect(text)
                     val fixed = TranslationMemory.find(text, App.prefs.sourceLang, App.prefs.targetLang)
                     val shown = if (fixed != null) fixed else if (rememberDialogue && scene.usesDialogue) {
-                        gameMemory.accept(text, out, SystemClock.elapsedRealtime(), App.prefs.glossaryEntries())
+                        gameMemory.accept(text, out, SystemClock.elapsedRealtime(), com.hunter.screentranslator.util.TermLibrary.entries("game"))
                     } else out
                     overlay?.showResult(shown)
                     if (App.prefs.ttsAutoSpeak) runCatching { Speaker.speakContent(this, text, shown) }
@@ -330,7 +330,10 @@ class LiveTranslateService : Service() {
             return START_NOT_STICKY
         }
 
-        val readiness = App.prefs.readiness()
+        val profileId = intent?.getStringExtra(EXTRA_PROFILE)?.takeIf {
+            intent.getBooleanExtra(EXTRA_OCR, false)
+        }
+        val readiness = com.hunter.screentranslator.util.ReadingProfiles.readiness(profileId)
         if (readiness is EngineReadiness.NotReady) {
             Log.w(TAG, readiness.reason)
             stopSelf()
@@ -381,7 +384,7 @@ class LiveTranslateService : Service() {
             val reader = OcrReadingSession(this, scope, g, { active ->
                 paused = !active
                 notifyState()
-            }, { stopSelf() })
+            }, { stopSelf() }, profileId)
             ocrSession = reader
             runCatching { reader.attach() }.onFailure {
                 android.widget.Toast.makeText(this, R.string.mode_ocr_error, android.widget.Toast.LENGTH_LONG).show()
@@ -1412,6 +1415,7 @@ class LiveTranslateService : Service() {
         fun isRunning(): Boolean = instance?.running == true
 
         private const val EXTRA_OCR = "ocr_reading"
+        private const val EXTRA_PROFILE = "ocr_profile"
         fun ocrRunning() = instance?.ocrMode == true && isRunning()
 
         // Use only already-confirmed window changes; no extra accessibility queries.
@@ -1430,12 +1434,17 @@ class LiveTranslateService : Service() {
             instance?.ocrSession?.foreground(own)
         }
 
-        fun startCapture(ctx: Context, resultCode: Int, data: Intent, ocr: Boolean = false) {
+        fun startCapture(ctx: Context, resultCode: Int, data: Intent, ocr: Boolean = false, profile: String? = null) {
+            if (CaptionService.running) {
+                android.widget.Toast.makeText(ctx, R.string.v2_caption_busy, android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
             if (state.value.phase != Phase.STOPPED) return
             mutableState.value = UiState(Phase.STARTING)
             try {
                 ctx.startForegroundService(Intent(ctx, LiveTranslateService::class.java).apply {
                     putExtra(EXTRA_OCR, ocr)
+                    if (ocr && profile != null) putExtra(EXTRA_PROFILE, profile)
                     putExtra(EXTRA_RESULT_CODE, resultCode)
                     putExtra(EXTRA_RESULT_DATA, data)
                 })

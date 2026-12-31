@@ -82,7 +82,8 @@ class OverlayService : Service() {
                 },
                 onBallClick = {
                     // 单击球：切换翻译面板显隐（显示时带 25 秒自动隐藏）
-                    if (ScreenReaderService.instance?.stopImmersive() != true) overlayView?.toggleVisible()
+                    if (CaptionService.running) showMenu()
+                    else if (ScreenReaderService.instance?.stopImmersive() != true) overlayView?.toggleVisible()
                 },
                 onBallDoubleClick = {
                     if (immersiveActive) ScreenReaderService.instance?.readingPanel()
@@ -90,13 +91,15 @@ class OverlayService : Service() {
                 },
                 onBallLongPress = {
                     val reader = ScreenReaderService.instance
-                    if (reader?.handleChat() != true) {
+                    if (CaptionService.running) showMenu()
+                    else if (reader?.handleChat() != true) {
                         reader?.stopImmersive()
                         if (App.prefs.ballQuickMenu) showMenu() else launchTool(TranslateInputActivity::class.java)
                     }
                 },
                 onBallTripleClick = { launchTool(ImageTranslateActivity::class.java) }
             ).also {
+                it.markImmersive(immersiveActive)
                 it.attachToWindow(windowManager)
                 // v1.21.0：悬浮球是给“其他 App”用的，不该压在自己的主页/设置页上。
                 // Application 的 ActivityLifecycleCallbacks 会维护 ownAppForeground；
@@ -137,6 +140,25 @@ class OverlayService : Service() {
                                 startActivity(Intent(this, home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     .putExtra("reading_picker", true))
                             }.onFailure { Log.w(TAG, "无法打开沉浸模式选择", it) }
+                        }
+                    }
+                    BallMenu.Action.VIDEO, BallMenu.Action.VIDEO_SETTINGS -> {
+                        overlayView?.visibility = View.GONE
+                        val page = com.hunter.screentranslator.ui.CenterActivity::class.java
+                        startActivity(Intent(this, page).putExtra("tab", 1)
+                            .putExtra("video_quick", action == BallMenu.Action.VIDEO)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+                    }
+                    BallMenu.Action.VIDEO_STOP -> stopService(Intent(this, CaptionService::class.java))
+                    BallMenu.Action.VIDEO_MODE, BallMenu.Action.VIDEO_POSITION,
+                    BallMenu.Action.VIDEO_STYLE, BallMenu.Action.VIDEO_SIZE -> {
+                        val config = com.hunter.screentranslator.util.Experience
+                        when (action) {
+                            BallMenu.Action.VIDEO_MODE -> config.bilingual = !config.bilingual
+                            BallMenu.Action.VIDEO_POSITION -> config.bottom = !config.bottom
+                            BallMenu.Action.VIDEO_SIZE -> config.subtitleSize = (config.subtitleSize + 1) % 3
+                            else -> config.subtitleStyle = (config.subtitleStyle + 1) % 3
                         }
                     }
                     BallMenu.Action.REGION -> startRegionSelect()
@@ -310,6 +332,11 @@ class OverlayService : Service() {
         internal fun panelReady() = !immersiveActive && instance?.overlayView != null
 
         fun ballVisible() = instance?.ballView?.isShown == true
+
+        internal fun captionStateChanged() {
+            instance?.dismissMenu()
+            instance?.ballView?.markImmersive(immersiveActive)
+        }
 
         fun markImmersive(active: Boolean) {
             immersiveActive = active

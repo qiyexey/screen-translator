@@ -37,7 +37,7 @@ internal class MemoryDialogs(private val ctx: Context) {
             shown = entries.filter { (k, v) -> k.original.contains(q, true) || v.contains(q, true) }
             adapter.clear()
             adapter.addAll(shown.map { (k, v) ->
-                "${sources[k.from]} → ${LANG_DISPLAY[k.to]}\n${k.original.take(60)}\n${v.take(60)}"
+                "${sources[k.from]} → ${LANG_DISPLAY[k.to]} · ${k.pkg ?: "全局"}\n${k.original.take(60)}\n${v.take(60)}"
             })
         }
         filter("")
@@ -75,7 +75,7 @@ internal class MemoryDialogs(private val ctx: Context) {
         }
         val src = field("原文", original)
         val dst = field("保存的译法", translated)
-        val builder = MaterialAlertDialogBuilder(ctx).setTitle("记住译法")
+        val builder = MaterialAlertDialogBuilder(ctx).setTitle(old?.pkg?.let { "应用记忆 · $it" } ?: "记住译法")
             .setMessage("仅保存在本机。源语言设置、目标语言和原文完全相同时优先使用，自动识别单独匹配。清空历史不会删除记忆。")
             .setView(ScrollView(ctx).apply { addView(form) })
             .setPositiveButton("保存", null).setNegativeButton("取消", null)
@@ -93,7 +93,7 @@ internal class MemoryDialogs(private val ctx: Context) {
                 }
             }
             val key = MemoryKey(sources.keys.elementAt(from.selectedItemPosition),
-                LANG_DISPLAY.keys.elementAt(to.selectedItemPosition), src.text.toString().trim())
+                LANG_DISPLAY.keys.elementAt(to.selectedItemPosition), src.text.toString().trim(), old?.pkg)
             fun save() {
                 val value = dst.text.toString().trim()
                 TranslationMemory.save(key, value, old)
@@ -101,7 +101,7 @@ internal class MemoryDialogs(private val ctx: Context) {
                 dialog.dismiss()
                 Toast.makeText(ctx, "已保存译法", Toast.LENGTH_SHORT).show()
             }
-            if (key != old && TranslationMemory.find(key.original, key.from, key.to) != null) {
+            if (key != old && TranslationMemory.find(key.original, key.from, key.to, key.pkg) != null) {
                 MaterialAlertDialogBuilder(ctx).setTitle("替换已保存的译法？")
                     .setPositiveButton("替换") { _, _ -> save() }.setNegativeButton("取消", null).show()
             } else save()

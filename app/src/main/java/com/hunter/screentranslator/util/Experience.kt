@@ -7,8 +7,8 @@ internal enum class Scene { DEFAULT, READ, CHAT, MANUAL, BLOCK }
 
 internal data class AppRule(val scene: Scene = Scene.DEFAULT, val target: String = "", val reply: String = "",
                             val engine: String = "", val source: String = "",
-                            val smart: Boolean? = null, val context: Boolean? = null) {
-    fun encode() = listOf(scene.name, target, reply, engine, source, smart ?: "", context ?: "").joinToString("|")
+                            val smart: Boolean? = null, val context: Boolean? = null, val hybrid: Boolean? = null) {
+    fun encode() = listOf(scene.name, target, reply, engine, source, smart ?: "", context ?: "", hybrid ?: "").joinToString("|")
     companion object {
         fun parse(value: String?): AppRule {
             val parts = value.orEmpty().split('|')
@@ -19,7 +19,8 @@ internal data class AppRule(val scene: Scene = Scene.DEFAULT, val target: String
             }.orEmpty()
             val source = if (parts.getOrNull(4) == "auto") "auto" else lang(4)
             return AppRule(scene, lang(1), lang(2), engine, source,
-                parts.getOrNull(5)?.toBooleanStrictOrNull(), parts.getOrNull(6)?.toBooleanStrictOrNull())
+                parts.getOrNull(5)?.toBooleanStrictOrNull(), parts.getOrNull(6)?.toBooleanStrictOrNull(),
+                parts.getOrNull(7)?.toBooleanStrictOrNull())
         }
     }
 }
@@ -51,9 +52,25 @@ internal object Experience {
     var routing: Int
         get() = store.getInt("routing", 0).takeIf { it in 0..4 } ?: 0
         set(value) { store.edit().putInt("routing", value).apply() }
+    fun subtitleSource(tiny: Boolean): String {
+        val p = com.hunter.screentranslator.App.prefs
+        return store.getString("subtitle.from.$tiny", null)
+            ?: if (tiny) p.tinyAsrLanguage else p.sourceLang
+    }
+    val subtitleTarget: String
+        get() = store.getString("subtitle.to", null) ?: com.hunter.screentranslator.App.prefs.targetLang
+    var subtitleStyle: Int
+        get() = store.getInt("subtitle.style", 0).coerceIn(0, 2)
+        set(value) { store.edit().putInt("subtitle.style", value).apply() }
+    var subtitleSize: Int
+        get() = store.getInt("subtitle.size", 1).coerceIn(0, 2)
+        set(value) { store.edit().putInt("subtitle.size", value).apply() }
     var bilingual: Boolean
         get() = store.getBoolean("bilingual", true)
         set(value) { store.edit().putBoolean("bilingual", value).apply() }
+    var captionContext: Boolean
+        get() = store.getBoolean("subtitle.context", false)
+        set(value) { store.edit().putBoolean("subtitle.context", value).apply() }
     var bottom: Boolean
         get() = store.getBoolean("bottom", true)
         set(value) { store.edit().putBoolean("bottom", value).apply() }

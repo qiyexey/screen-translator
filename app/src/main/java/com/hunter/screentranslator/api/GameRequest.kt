@@ -7,7 +7,7 @@ import java.io.IOException
 
 /** One dialogue page. Synchronous OkHttp calls run on the caller's coroutine thread.
  * Track through body consumption, including retries, without cancelling shared client traffic. */
-internal class GameRequest {
+internal class GameRequest(private val secondaryCaption: Boolean = false) {
     @Volatile private var cancelled = false
     private var call: Call? = null
     fun context() = active.asContextElement(this)
@@ -28,6 +28,7 @@ internal class GameRequest {
     companion object {
         private val active = ThreadLocal<GameRequest?>()
         fun cancelledOnThisThread() = active.get()?.cancelled == true
+        fun secondaryCaptionOnThisThread() = active.get()?.secondaryCaption == true
         val interceptor = Interceptor { chain ->
             active.get()?.track(chain.call())
             chain.proceed(chain.request())

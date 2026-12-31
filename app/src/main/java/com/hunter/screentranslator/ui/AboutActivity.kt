@@ -23,7 +23,8 @@ class AboutActivity : BaseActivity() {
         EdgeToEdge.install(this)
         b.topAppBar.setNavigationOnClickListener { finish() }
         val installed = requireNotNull(packageManager.getPackageInfo(packageName, 0).versionName)
-        b.versionLabel.text = getString(if (packageName.endsWith(".preview")) R.string.update_preview
+        val preview = packageName.endsWith(".preview") || packageName.endsWith(".videopreview")
+        b.versionLabel.text = getString(if (preview) R.string.update_preview
             else R.string.update_version, installed)
         b.btnReleases.setOnClickListener { open(AppUpdates.RELEASES) }
         b.btnCheckUpdate.setOnClickListener {

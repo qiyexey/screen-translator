@@ -12,8 +12,9 @@ internal object PageText {
         lines: List<String>, translator: Translator, from: String, to: String, machine: Boolean
     ): List<String> {
         val skipSame = App.prefs.skipSameLanguage && !(from == "ja" && to == "zh")
+        val terms = TermLibrary.entries("comic")
         val fixed = lines.map { line ->
-            TranslationMemory.find(line, from, to) ?: line.takeIf {
+            TranslationMemory.find(line, from, to) ?: TermLibrary.exact(terms, line) ?: line.takeIf {
                 it.none(Char::isLetter) || skipSame && ScriptDetector.isAlreadyIn(it, to)
             }
         }
@@ -65,10 +66,11 @@ internal object PageText {
         cache: MutableMap<MemoryKey, String>, batch: Boolean = true,
         comic: Boolean = false, publish: (Int, String) -> Unit = { _, _ -> }
     ): List<String> {
+        val terms = TermLibrary.entries(if (comic) "comic" else "book")
         val output = lines.toMutableList()
         val missing = linkedMapOf<String, MutableList<Int>>()
         for ((index, line) in lines.withIndex()) {
-            val hit = TranslationMemory.find(line, from, to) ?: cache[MemoryKey(from, to, line)]
+            val hit = TranslationMemory.find(line, from, to) ?: TermLibrary.exact(terms, line) ?: cache[MemoryKey(from, to, line)]
             if (hit != null) {
                 output[index] = hit
                 publish(index, hit)

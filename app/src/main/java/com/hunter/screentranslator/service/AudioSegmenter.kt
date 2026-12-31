@@ -16,12 +16,23 @@ import java.io.ByteArrayOutputStream
 class AudioSegmenter(
     private val sampleRate: Int = 16000,
     private val limitMs: Int = 15_000,
+    private val fast: Boolean = false,
     private val onSegment: (ByteArray) -> Unit
 ) {
 
+    private val minVoiceMs = if (fast) 160f else MIN_SPEECH_MS
+    private val pauseMs = if (fast) 320f else END_SILENCE_MS
     private val buffer = ByteArrayOutputStream()
     private var voicedMs = 0f
     private var silenceMs = 0f
+    var trailingSilenceMs = 0L
+        private set
+    // Bytes already captured after a retrospective cut, for sample-accurate cue times.
+    var retainedBytes = 0
+        private set
+    private var boundary = 0
+    private var boundaryVoice = 0f
+    private var boundaryPause = 0f
     private var inSpeech = false
 
     /** 自适应噪声底（指数平滑跟随最小音量） */
@@ -42,6 +53,11 @@ class AudioSegmenter(
         buffer.write(pcm, 0, byteCount)
 
         if (isVoice) {
+            if (fast && silenceMs >= 120f && voicedMs >= 1000f) {
+                boundary = buffer.size() - byteCount
+                boundaryVoice = voicedMs
+                boundaryPause = silenceMs
+            }
             inSpeech = true
             voicedMs += blockMs
             silenceMs = 0f
@@ -49,29 +65,46 @@ class AudioSegmenter(
             silenceMs += blockMs
             when {
                 // 停顿够了且说了足够多 → 成句
-                silenceMs >= END_SILENCE_MS && voicedMs >= MIN_SPEECH_MS -> emit()
-                // 说了不到 400ms 就安静超过 1.2s → 当噪声丢掉
-                voicedMs < MIN_SPEECH_MS && silenceMs >= 1200f -> reset()
+                silenceMs >= pauseMs && voicedMs >= minVoiceMs -> emit()
+                // Close long phrases at a word boundary before hitting the hard limit.
+                fast && silenceMs >= 160f && voicedMs >= 1600f -> emit()
+                fast && silenceMs >= 240f && voicedMs >= 1200f -> emit()
+                voicedMs < minVoiceMs && silenceMs >= 1200f -> reset()
                 // 正常词间停顿，继续攒
                 else -> Unit
             }
         }
         // Count actual samples, including pauses and uninterrupted speech.
-        if (inSpeech && buffer.size().toLong() * 1000 >= sampleRate * 2L * limitMs) emit()
+        if (inSpeech && buffer.size().toLong() * 1000 >= sampleRate * 2L * limitMs) {
+            if (boundary > 0 && voicedMs - boundaryVoice >= minVoiceMs) {
+                val pcm = buffer.toByteArray()
+                retainedBytes = pcm.size - boundary
+                trailingSilenceMs = boundaryPause.toLong()
+                buffer.reset()
+                buffer.write(pcm, boundary, retainedBytes)
+                voicedMs -= boundaryVoice
+                val cut = boundary
+                boundary = 0
+                onSegment(pcm.copyOf(cut))
+            } else emit()
+        }
     }
 
     /** 强制吐出当前缓冲（结束时调用，避免尾句丢失） */
     fun flush() {
-        if (voicedMs >= MIN_SPEECH_MS) emit() else reset()
+        if (voicedMs >= minVoiceMs) emit() else reset()
     }
 
     private fun emit() {
         val pcm = buffer.toByteArray()
+        trailingSilenceMs = silenceMs.toLong()
         reset()
         if (pcm.isNotEmpty()) onSegment(pcm)
     }
 
     private fun reset() {
+        boundary = 0
+        retainedBytes = 0
         buffer.reset()
         voicedMs = 0f
         silenceMs = 0f
@@ -91,6 +124,9 @@ class AudioSegmenter(
     }
 
     companion object {
+        fun captions(rate: Int, fast: Boolean, onSegment: (ByteArray) -> Unit) =
+            AudioSegmenter(rate, if (fast) 2400 else 4500, fast, onSegment)
+
         private const val END_SILENCE_MS = 700f      // 静音多久算句尾
         private const val MIN_SPEECH_MS = 400f       // 比这短的语音当噪声
         private const val ABS_VOICE_THRESHOLD = 250.0 // 16bit PCM 绝对阈值（再安静也有底噪）

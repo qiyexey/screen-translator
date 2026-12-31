@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppUpdatesTest {
+    @Test fun comparesPreviewsWithoutChangingReleaseChannel() {
+        assertTrue(AppUpdates.newer("v3.3.1", "3.3.0-preview.5"))
+        assertTrue(AppUpdates.newer("v3.3.0", "3.3.0-RC20"))
+        assertFalse(AppUpdates.newer("v3.2.9", "3.3.0-preview.5"))
+        assertTrue(AppUpdates.newer("v3.3.0-beta.10", "3.3.0-beta.9"))
+        assertFalse(AppUpdates.newer("v3.3.0-rc.1", "3.3.0"))
+    }
+
     @Test fun comparesNumericVersions() {
         assertTrue(AppUpdates.newer("v2.10.0", "2.9.11"))
         assertTrue(AppUpdates.newer("v2.2.10", "2.2.9"))

@@ -8,6 +8,14 @@ internal fun retainedRows(old: List<RegionText>, next: List<RegionText>, moving:
     val exact = old.withIndex().associate { it.value to it.index }
     val byText = old.indices.groupBy { old[it].text }
     val counts = next.groupingBy { it.text }.eachCount()
+    // A fast fling can move well beyond two row heights. Require agreement between
+    // independent anchors in the same column before accepting a larger displacement.
+    val offsets = if (!moving) emptyMap() else next.mapNotNull { row ->
+        val prior = byText[row.text]?.singleOrNull()?.let(old::get) ?: return@mapNotNull null
+        if (counts[row.text] != 1 || row.text.length < 3 || prior.left != row.left ||
+            prior.right != row.right || prior.bottom - prior.top != row.bottom - row.top ||
+            prior.top == row.top) null else Triple(row.left, row.right, row.top - prior.top)
+    }.groupingBy { it }.eachCount()
     val result = mutableMapOf<Int, Int>()
     for ((index, row) in next.withIndex()) {
         val same = exact[row]
@@ -18,7 +26,8 @@ internal fun retainedRows(old: List<RegionText>, next: List<RegionText>, moving:
             val prior = old[from]
             if (prior.left == row.left && prior.right == row.right &&
                 prior.bottom - prior.top == row.bottom - row.top &&
-                abs(prior.top - row.top) < (row.bottom - row.top) * 2) result[index] = from
+                (abs(prior.top - row.top) < (row.bottom - row.top) * 2 ||
+                    (offsets[Triple(row.left, row.right, row.top - prior.top)] ?: 0) >= 2)) result[index] = from
         }
     }
     return result

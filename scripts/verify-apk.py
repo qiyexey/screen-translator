@@ -9,6 +9,9 @@ REQUIRED = {
     "resources.arsc",
     "classes.dex",
     "lib/arm64-v8a/libllama-android.so",
+    "lib/arm64-v8a/libtinyasr-jni.so",
+    "assets/licenses/tinyasr-APACHE-2.0.txt",
+    "assets/licenses/tinyasr-NOTICE.txt",
     "lib/arm64-v8a/libimage_processing_util_jni.so",
     "lib/arm64-v8a/libmlkit_google_ocr_pipeline.so",
     "lib/arm64-v8a/libc++_shared.so",
@@ -42,6 +45,8 @@ def verify(path: Path) -> None:
         if missing:
             raise SystemExit("Incomplete APK: " + ", ".join(sorted(missing)))
         for name in sorted(names):
+            if name.endswith((".tzf", ".tzf.gz", "silero_vad.onnx", "silero_vad.onnx.gz")):
+                raise SystemExit("TinyASR models must be downloaded on demand: " + name)
             if name.startswith("lib/arm64-v8a/") and name.endswith(".so"):
                 verify_arm64(name, apk.read(name))
         bad = apk.testzip()

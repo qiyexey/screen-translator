@@ -12,6 +12,24 @@ internal object ImmersivePage {
         else -> false
     }
 
+    /** Narrow a wide accessible text wrapper around edge icons, never crop a middle illustration. */
+    fun avoidIcons(row: RegionText, images: List<RegionText>): RegionText {
+        val w = row.right - row.left
+        val h = row.bottom - row.top
+        if (h <= 0 || w < 3 * h) return row
+        var left = row.left
+        var right = row.right
+        for (icon in images) {
+            val size = icon.right - icon.left
+            val height = icon.bottom - icon.top
+            if (size !in 1..w / 5 || height !in size / 2..size * 2 ||
+                minOf(row.bottom, icon.bottom) - maxOf(row.top, icon.top) < h * .55) continue
+            if (icon.left in row.left..(row.left + h / 2)) left = maxOf(left, icon.right + 2)
+            if (icon.right in (row.right - h / 2)..row.right) right = minOf(right, icon.left - 2)
+        }
+        return if (right - left >= w * .6) row.copy(left = left, right = right) else row
+    }
+
     fun coversArtwork(row: RegionText, images: List<RegionText>): Boolean = images.any { image ->
         val w = minOf(row.right, image.right) - maxOf(row.left, image.left)
         val h = minOf(row.bottom, image.bottom) - maxOf(row.top, image.top)

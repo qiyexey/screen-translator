@@ -86,7 +86,7 @@
     <string name="engine_settings_t04">DeepL Auth Key（Free 版以 :fx 结尾）</string>
 
     <!-- activity_settings.xml -->
-    <string name="settings_t01">Whisper 转写接口配置</string>
+    <string name="settings_t01">TinyASR 本地听写与 Whisper 接口</string>
 
     <!-- activity_live_translate.xml -->
 
@@ -168,7 +168,7 @@
     <string name="update_details">版本详情</string>
     <string name="update_download">下载 APK</string>
     <string name="update_no_browser">未找到能打开 GitHub 的应用。</string>
-    <string name="about_t01"><b>沉浸阅读</b>\n在首页选择模式。标准和兼容模式下，长按悬浮球，选择「沉浸翻译」。使用 OCR 时，授权屏幕捕获后点「译」开始，暂停后长按「译」结束捕获。按住「原」看原文，双击打开阅读面板。\n\n<b>翻译一小段</b>\n拖动悬浮球到文字上松手，或双击悬浮球框选区域。\n\n<b>跨语言回复</b>\n在输入框写好草稿，长按悬浮球选择「翻译草稿」，确认译文后替换。此功能需要无障碍服务和支持读取的输入框。\n\n<b>文档与漫画</b>\n点「文档与批量」打开 PDF、EPUB 或连续图片。单页漫画可在「图片翻译」切换到漫画模式。\n\n<b>面对面对话</b>\n分别选好语言，点「输入法语音」后使用键盘上的麦克风。核对文字再点「翻译」。</string>
+    <string name="about_t01"><b>沉浸阅读</b>\n在首页选择模式。标准和兼容模式下，长按悬浮球，选择「沉浸翻译」。使用 OCR 时，授权屏幕捕获后点「译」开始，暂停后长按「译」结束捕获。按住「原」看原文，双击打开阅读面板。\n\n<b>翻译一小段</b>\n拖动悬浮球到文字上松手，或双击悬浮球框选区域。\n\n<b>跨语言回复</b>\n在输入框写好草稿，长按悬浮球选择「翻译草稿」，确认译文后替换。此功能需要无障碍服务和支持读取的输入框。\n\n<b>文档与漫画</b>\n点「文档与批量」打开 PDF、EPUB 或连续图片。单页漫画可在「图片翻译」切换到漫画模式。\n\n<b>面对面对话</b>\n分别选好语言，点「TinyASR」下载本侧模型，再点一次开始说话。点「结束」或等待 20 秒，核对文字后点「翻译」。也可点「输入法语音」使用键盘麦克风。</string>
 
     <!-- activity_permission.xml -->
     <string name="permission_t01">如果悬浮球经常消失，请在系统电池设置中允许本应用在后台运行。</string>
@@ -580,6 +580,7 @@
     <string name="history_capacity">最近 %1$d / 500 条 · 收藏 %2$d 条单独保留</string>
     <string name="caption_drain">停止录音并处理尾句</string>
     <string name="caption_draining">录音已停止，正在处理剩余字幕…</string>
+    <string name="caption_slow">翻译连续超时，已保留原文。可尝试切换翻译引擎。</string>
     <string name="caption_dropped">处理跟不上，已跳过 %1$d 段语音</string>
     <string name="history_empty_all">还没有翻译记录\n用悬浮球翻译后，可以在这里回看。</string>
     <string name="history_empty_favorites">还没有收藏的记录。\n点条目右上角的星标可加入收藏。</string>
@@ -728,7 +729,7 @@
     <string name="immersive_failed">沉浸翻译已停止，请检查网络和翻译引擎配置</string>
     <string name="immersive_permission">检查权限</string>
     <string name="v2_rules">应用规则</string>
-    <string name="v2_rules_help">点选应用，单独设置阅读语言、引擎、智能排版和上下文翻译。自动翻译会读取页面文字，云端引擎可能计费。应用过滤名单优先。</string>
+    <string name="v2_rules_help">点选应用，设置语言、引擎、排版、混合识别与专属术语。OCR 可手动选择已配置的方案，不会自动切换或过滤应用。云端翻译可能计费。</string>
     <string name="v2_rule_count">已配置 %1$d 个应用</string>
     <string name="v2_rule_target">阅读语言 · %1$s</string>
     <string name="v2_rule_reply">回复语言 · %1$s</string>
@@ -765,7 +766,7 @@
     <string name="v2_rules_intro">可为不同应用选择自动阅读、聊天或手动模式。聊天时长按悬浮球预览翻译草稿，确认后替换，发送由你操作。</string>
     <string name="v2_title1">阅读与交流</string>
     <string name="v2_title2">翻译与隐私</string>
-    <string name="v2_title3">影音字幕</string>
+    <string name="video_quick_tip">长按悬浮球选「视频字幕」启动，轻点 CC 调整或停止。</string>
     <string name="v2_route_desc">智能模式在模型可用时本地翻译短句，无网络时也尝试本地翻译。仅本地模式关闭文字和图片翻译的云端备用，不影响另行开启的语音服务、引擎测试及模型下载。</string>
     <string name="v2_rate">设置每百万字符的参考价（元）</string>
     <string name="v2_reset">清空统计</string>
@@ -774,17 +775,62 @@
     <string name="v2_speech_missing">设备端识别不可用。请检查设备和系统语音包。</string>
     <string name="v2_speech_desc">仅用于语音翻译页的系统听写。开启后要求设备端识别器，不自动退回联网听写。</string>
     <string name="v2_choose_local">请先在离线模型管理中安装并选中兼容的模型</string>
-    <string name="v2_audio_intro">使用已配置的 Whisper 服务转写音频，再翻译为首页目标语言。音频分段发往转写服务，可能计费。请只采集有权处理的声音。</string>
-    <string name="v2_play">应用声音</string>
+    <string name="v2_audio_intro">音频分段发往 Whisper 服务转写，可能计费。识别文字交给当前翻译引擎。请只采集有权处理的声音。</string>
+    <string name="v2_play">开始视频字幕</string>
+    <string name="video_start">视频字幕</string>
+    <string name="video_settings">字幕设置</string>
+    <string name="video_size">字号</string>
+    <string name="video_position">位置</string>
+    <string name="video_style">样式</string>
+    <string name="video_to_single">只看译文</string>
+    <string name="video_to_dual">显示双语</string>
+    <string name="video_to_top">移到上方</string>
+    <string name="video_to_bottom">移到下方</string>
+    <string name="video_ball_help">轻点悬浮球调整字幕 · 点字号或样式循环切换</string>
+    <string name="video_sample_source">The first light touches the hills.</string>
+    <string name="video_sample_target">晨光落在山间。</string>
+    <string name="video_arrow">→</string>
+    <string name="video_follow">跟随默认设置</string>
+    <string name="video_whisper">Whisper · 音频发送至转写服务</string>
+    <string name="video_auto">自动检测</string>
+    <string name="video_listen">听写语言</string>
+    <string name="video_target">字幕译文语言</string>
+    <string name="video_cc" translatable="false">CC</string>
+    <string name="video_notice">录制应用声音以生成字幕。可从通知栏或悬浮球停止。</string>
+    <string name="video_mic">改用麦克风</string>
+    <string name="video_tiny">TinyASR · 本地听写</string>
+    <string name="video_ready">视频字幕</string>
+    <string-array name="subtitle_styles">
+        <item>样式 · 影院</item><item>样式 · 无底</item><item>样式 · 高对比</item>
+    </string-array>
+    <string-array name="subtitle_sizes">
+        <item>字号 · 小</item><item>字号 · 中</item><item>字号 · 大</item>
+    </string-array>
     <string name="v2_microphone">麦克风</string>
     <string name="v2_stop">停止字幕</string>
     <string name="v2_export">导出字幕 SRT</string>
     <string name="v2_bilingual">双语对照</string>
     <string name="v2_bottom">字幕位于屏幕下方</string>
+    <string name="caption_context">字幕前文辅助</string>
+    <string name="caption_context_hint">需开启上下文翻译。必应可参考上一句原文，支持对话的 AI 主引擎可参考最近两句原文和译文，可能增加用量。</string>
+    <string name="caption_terms">视频字幕术语库</string>
     <string name="v2_no_notes">本次运行还没有字幕</string>
     <string name="v2_caption_help">应用声音需要 Android 10 及以上，来源应用须允许录制。不会自动改用麦克风。</string>
     <string name="v2_caption_start">开始字幕</string>
-    <string name="v2_asr">配置 Whisper</string>
+    <string name="v2_asr">配置听写引擎</string>
+    <string name="tiny_title">TinyASR 本地听写</string>
+    <string name="tiny_info">开启后用于语音翻译和实时字幕，立即生效。按需下载语言包，首次含共用语音检测文件。音频留在本机，识别出的文字仍由所选翻译引擎处理。下载时请留在此页。</string>
+    <string name="tiny_language">听写语言 · %1$s</string>
+    <string name="tiny_download">下载模型 · %1$.1f MB</string>
+    <string name="tiny_progress">正在下载和校验 · %1$d%%</string>
+    <string name="secret_session">密钥加密失败，新密钥仅本次运行有效。重启后请重新保存。</string>
+    <string name="tiny_ready">已下载 · 可本地听写</string>
+    <string name="tiny_redownload">已下载 · 点击重新下载</string>
+    <string name="tiny_repair">重新下载听写模型和语音检测文件（约 %1$.1f MB）？下载校验成功后才会替换本地文件。</string>
+    <string name="tiny_unavailable">本机无法加载 TinyASR 运行库</string>
+    <string name="tiny_missing">请先下载 %1$s 听写模型</string>
+    <string name="tiny_intro">TinyASR 在本机识别%1$s，识别文字会交给当前翻译引擎。请只采集有权处理的声音。</string>
+    <string name="tiny_listening">● 正在聆听（TinyASR · 本地）</string>
     <string name="v2_caption_error">无法启动字幕，请检查录音权限、音源和语音服务</string>
     <string name="v2_caption_wait">等待声音…</string>
     <string name="v2_caption_fail">字幕处理失败，请检查语音服务和翻译引擎</string>
@@ -812,7 +858,7 @@
     <string name="v2_shortcut">悬浮球快捷菜单</string>
     <string name="v2_price">参考价</string>
     <string name="v2_status">%1$s · %2$s</string>
-    <string name="v2_live_off">字幕已停止</string>
+    <string name="video_controls">字幕控制</string>
     <string name="v2_live_on">字幕运行中</string>
     <string name="v2_history_hint">仅保留最近一次启动后的 1000 条字幕，退出进程或重新开录后清空。</string>
     <string name="v2_caption_stop_hint">停止字幕会立即中断处理。需要导出完整尾句时，请选“停止录音并处理尾句”，等字幕停止后再导出。</string>
@@ -926,7 +972,11 @@
     <string name="talk_mic">输入法语音</string>
     <string name="talk_output">等待对方的译文</string>
     <string name="talk_input_hint">输入要说的话</string>
-    <string name="talk_keyboard_help">点键盘麦克风说话，核对后翻译</string>
+    <string name="talk_keyboard_help">用输入法或 TinyASR 听写，核对后点翻译</string>
+    <string name="talk_tiny">TinyASR</string>
+    <string name="talk_percent">%1$d%%</string>
+    <string name="talk_finish">结束</string>
+    <string name="talk_recognizing">识别中</string>
     <string name="talk_flip">翻转上半屏</string>
     <string name="talk_unflip">恢复方向</string>
     <string name="talk_speak">朗读</string>
@@ -984,7 +1034,7 @@
     <string name="welcome_read">读文档和漫画</string>
     <string name="welcome_read_note">对照原文与译文，长按复制译文。</string>
     <string name="welcome_talk">面对面交谈</string>
-    <string name="welcome_talk_note">两人各用半屏，打字或用输入法说话。</string>
+    <string name="welcome_talk_note">两人各用半屏，支持 TinyASR 本地听写和输入法。</string>
     <string name="welcome_start">随时开始翻译</string>
     <string name="welcome_start_note">可以先跳过设置，直接翻译文字、照片或语音。</string>
 </resources>

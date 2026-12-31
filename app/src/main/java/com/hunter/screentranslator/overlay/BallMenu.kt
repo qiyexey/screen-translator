@@ -19,6 +19,13 @@ internal class BallMenu(context: Context, dismiss: () -> Unit, select: (Action) 
     constructor(context: Context) : this(context, {}, {})
 
     enum class Action(val label: Int, val icon: Int) {
+        VIDEO(R.string.video_start, R.drawable.ic_volume),
+        VIDEO_MODE(R.string.v2_bilingual, R.drawable.ic_translate),
+        VIDEO_SIZE(R.string.video_size, R.drawable.ic_edit),
+        VIDEO_POSITION(R.string.video_position, R.drawable.ic_expand),
+        VIDEO_STYLE(R.string.video_style, R.drawable.ic_image),
+        VIDEO_STOP(R.string.v2_stop, R.drawable.ic_bolt),
+        VIDEO_SETTINGS(R.string.video_settings, R.drawable.ic_settings),
         DRAFT(R.string.v2_draft, R.drawable.ic_edit),
         REGION(R.string.ball_menu_region, R.drawable.ic_translate),
         INPUT(R.string.ball_menu_input, R.drawable.ic_edit),
@@ -57,7 +64,7 @@ internal class BallMenu(context: Context, dismiss: () -> Unit, select: (Action) 
         val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         card.addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
         header.addView(TextView(context).apply {
-            setText(R.string.ball_menu_title)
+            setText(if (com.hunter.screentranslator.service.CaptionService.running) R.string.video_controls else R.string.ball_menu_title)
             setTextColor(Color.WHITE)
             setPadding(dp(8), 0, 0, 0)
             textSize = 16f
@@ -71,34 +78,53 @@ internal class BallMenu(context: Context, dismiss: () -> Unit, select: (Action) 
             setTextColor(Color.LTGRAY)
             setOnClickListener { dismiss() }
         }, dp(48), dp(48))
+        val watching = com.hunter.screentranslator.service.CaptionService.running
         val actions = LinearLayout(context)
         card.addView(actions)
-        for (choice in listOf(Action.IMMERSIVE, Action.DRAFT)) {
+        val primary = if (watching) listOf(Action.VIDEO_SETTINGS, Action.VIDEO_STOP)
+            else listOf(Action.IMMERSIVE, Action.DRAFT, Action.VIDEO)
+        for (choice in primary) {
             actions.addView(TextView(context).apply {
             setText(choice.label)
             setTextColor(Color.parseColor("#102A26"))
-            textSize = 16f
+            textSize = 14f
+            setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            maxLines = 1
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded("#80E4C4", 14), null)
+            val tint = when (choice) {
+                Action.VIDEO_STOP -> "#FFB9AD"
+                Action.VIDEO -> "#ADD9FF"
+                else -> "#80E4C4"
+            }
+            background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded(tint, 14), null)
             setOnClickListener { dismiss(); select(choice) }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             setMargins(dp(4), 0, dp(4), dp(4))
         })
         }
         card.addView(TextView(context).apply {
-            setText(R.string.immersive_menu_note)
+            setText(if (watching) R.string.video_ball_help else R.string.immersive_menu_note)
             setTextColor(Color.parseColor("#C1D4DC"))
             textSize = 12f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(4))
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        for (group in Action.entries.filterNot { it == Action.IMMERSIVE || it == Action.DRAFT }.chunked(3)) {
+        val tools = if (watching) listOf(Action.VIDEO_MODE, Action.VIDEO_SIZE, Action.VIDEO_POSITION, Action.VIDEO_STYLE)
+            else listOf(Action.REGION, Action.INPUT, Action.LIVE, Action.IMAGE, Action.CAMERA, Action.VOICE)
+        for (group in tools.chunked(if (watching) 2 else 3)) {
             val row = LinearLayout(context)
             card.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(84)))
             for (action in group) {
                 row.addView(TextView(context).apply {
-                    setText(action.label)
+                    val prefs = com.hunter.screentranslator.util.Experience
+                    text = when (action) {
+                        Action.VIDEO_MODE -> context.getString(if (prefs.bilingual) R.string.video_to_single else R.string.video_to_dual)
+                        Action.VIDEO_POSITION -> context.getString(if (prefs.bottom) R.string.video_to_top else R.string.video_to_bottom)
+                        Action.VIDEO_STYLE -> resources.getStringArray(R.array.subtitle_styles)[prefs.subtitleStyle]
+                        Action.VIDEO_SIZE -> resources.getStringArray(R.array.subtitle_sizes)[prefs.subtitleSize]
+                        else -> context.getString(action.label)
+                    }
                     textSize = 13f
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER

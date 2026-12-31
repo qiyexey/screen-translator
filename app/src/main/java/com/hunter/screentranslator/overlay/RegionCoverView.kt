@@ -256,7 +256,13 @@ class RegionCoverView(
         chip.visibility = if (peeking) INVISIBLE else VISIBLE
         box.right += chip.extraWidth(minOf(line.extra, width - box.right), box.width())
         chip.fitInline(box.width(), box.height())
-        chips.remove(index)?.let { removeView(it) }
+        val existing = chips.remove(index)
+        existing?.let { removeView(it) }
+        // Animation inside a captured display would count as frame movement.
+        if (!projection && existing == null && !peeking && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            chip.alpha = 0.35f
+            chip.animate().alpha(1f).setDuration(105L).start()
+        }
         chips[index] = chip
         addView(chip, LayoutParams(box.width(), box.height(), Gravity.TOP or Gravity.START).apply {
             marginStart = if (this@RegionCoverView.layoutDirection == LAYOUT_DIRECTION_RTL) {

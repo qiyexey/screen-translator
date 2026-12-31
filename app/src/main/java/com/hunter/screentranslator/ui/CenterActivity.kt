@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
 import com.hunter.screentranslator.App
+import com.hunter.screentranslator.api.TinyAsr
 import com.hunter.screentranslator.R
 import com.hunter.screentranslator.api.EngineReadiness
 import com.hunter.screentranslator.api.HyMtDeviceSupport
@@ -108,7 +109,10 @@ class CenterActivity : BaseActivity() {
         if (!b.hybridReading.isEnabled) b.hybridHelp.setText(R.string.reading_hybrid_unavailable)
         b.hybridReading.setOnCheckedChangeListener { _, enabled -> config.hybridReading = enabled }
         b.contextual.isChecked = config.contextual
-        b.contextual.setOnCheckedChangeListener { _, enabled -> config.contextual = enabled }
+        b.contextual.setOnCheckedChangeListener { _, enabled ->
+            config.contextual = enabled
+            b.captionContext.isEnabled = enabled
+        }
         b.shortcuts.isChecked = App.prefs.ballQuickMenu && App.prefs.floatingBall
         b.shortcuts.setOnCheckedChangeListener { _, enabled ->
             App.prefs.ballQuickMenu = enabled
@@ -169,10 +173,23 @@ class CenterActivity : BaseActivity() {
                 .setPositiveButton(R.string.v2_reset) { _, _ -> Usage.reset(); update() }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }
+        (b.videoPreview.parent as View).clipToOutline = true
         b.bilingual.isChecked = config.bilingual
         b.bottom.isChecked = config.bottom
-        b.bilingual.setOnCheckedChangeListener { _, on -> config.bilingual = on }
-        b.bottom.setOnCheckedChangeListener { _, on -> config.bottom = on }
+        b.bilingual.setOnCheckedChangeListener { _, on -> config.bilingual = on; preview() }
+        b.bottom.setOnCheckedChangeListener { _, on -> config.bottom = on; preview() }
+        b.captionContext.setOnCheckedChangeListener { _, on -> config.captionContext = on }
+        b.captionTerms.setOnClickListener {
+            startActivity(Intent(this, GlossaryActivity::class.java).putExtra("topic", "caption"))
+        }
+        b.videoSource.setOnClickListener { selectLanguage(true) }
+        b.videoTarget.setOnClickListener { selectLanguage(false) }
+        b.subtitleStyle.setOnClickListener {
+            choose(R.string.video_style, resources.getStringArray(R.array.subtitle_styles)) { config.subtitleStyle = it }
+        }
+        b.subtitleSize.setOnClickListener {
+            choose(R.string.video_size, resources.getStringArray(R.array.subtitle_sizes)) { config.subtitleSize = it }
+        }
         b.asr.setOnClickListener { startActivity(Intent(this, AsrSettingsActivity::class.java)) }
         b.play.isEnabled = Build.VERSION.SDK_INT >= 29
         b.play.setOnClickListener { begin(true) }
@@ -198,17 +215,49 @@ class CenterActivity : BaseActivity() {
                 val state = getString(when {
                     ending -> R.string.caption_draining
                     on -> R.string.v2_live_on
-                    else -> R.string.v2_live_off
+                    else -> R.string.video_ready
                 })
                 b.status.text = if (dropped == 0) state else state + "\n" + getString(R.string.caption_dropped, dropped)
                 b.drain.visibility = if (on && !ending) View.VISIBLE else View.GONE
                 b.export.isEnabled = !ending
-                b.stop.isEnabled = on
-                b.bottom.isEnabled = !on
+                b.stop.visibility = if (on) View.VISIBLE else View.GONE
+                b.mic.visibility = if (on) View.GONE else View.VISIBLE
+                b.play.visibility = if (on) View.GONE else View.VISIBLE
+                b.audioHelp.setText(if (on) R.string.v2_caption_stop_hint else R.string.v2_caption_help)
+                b.videoSource.isEnabled = !on
+                b.videoTarget.isEnabled = !on
+                b.asr.isEnabled = !on
                 b.play.isEnabled = !on && Build.VERSION.SDK_INT >= 29
                 b.mic.isEnabled = !on
             }
         }
+        if (savedInstanceState == null && intent.getBooleanExtra("video_quick", false) &&
+            Build.VERSION.SDK_INT >= 29 && !CaptionService.running) {
+            begin(true)
+        }
+    }
+
+    private fun selectLanguage(source: Boolean) {
+        val tiny = App.prefs.useTinyAsr
+        val codes = when {
+            !source -> LANG_DISPLAY.keys.toList()
+            tiny -> TinyAsr.languages
+            else -> listOf("auto") + LANG_DISPLAY.keys
+        }
+        val options = listOf(getString(R.string.video_follow)) + codes.map { LANG_DISPLAY[it] ?: getString(R.string.video_auto) }
+        choose(if (source) R.string.video_listen else R.string.video_target, options.toTypedArray()) {
+            config.store.edit().putString(if (source) "subtitle.from.$tiny" else "subtitle.to", codes.getOrNull(it - 1)).apply()
+        }
+    }
+
+    private fun preview() {
+        b.subtitleStyle.text = resources.getStringArray(R.array.subtitle_styles)[config.subtitleStyle]
+        b.subtitleSize.text = resources.getStringArray(R.array.subtitle_sizes)[config.subtitleSize]
+        val params = b.videoPreview.layoutParams as android.widget.FrameLayout.LayoutParams
+        params.gravity = android.view.Gravity.CENTER_HORIZONTAL or
+            (if (config.bottom) android.view.Gravity.BOTTOM else android.view.Gravity.TOP)
+        b.videoPreview.layoutParams = params
+        b.videoPreview.show(getString(R.string.video_sample_source), getString(R.string.video_sample_target), config.bilingual)
     }
 
     private fun choose(title: Int, items: Array<String>, action: (Int) -> Unit) {
@@ -220,7 +269,7 @@ class CenterActivity : BaseActivity() {
     }
 
     private fun begin(internal: Boolean) {
-        if (CaptionService.running || LiveTranslateService.isRunning()) {
+        if (CaptionService.running || LiveTranslateService.state.value.phase != LiveTranslateService.Phase.STOPPED) {
             toast(getString(R.string.v2_caption_busy))
             return
         }
@@ -233,16 +282,52 @@ class CenterActivity : BaseActivity() {
             toast(readiness.reason)
             return
         }
-        if (App.prefs.asrApiKey.isBlank()) {
+        val tiny = App.prefs.useTinyAsr
+        val code = config.subtitleSource(tiny)
+        if (tiny && !TinyAsr.ready(this, code)) {
+            val bytes = TinyAsr.remaining(this, code)
+            if (bytes == 0) return toast(getString(R.string.tiny_unavailable))
+            MaterialAlertDialogBuilder(this).setTitle(getString(R.string.tiny_missing, LANG_DISPLAY[code] ?: code))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(getString(R.string.tiny_download, bytes / 1_000_000.0)) { _, _ ->
+                    lifecycleScope.launch {
+                        b.play.isEnabled = false
+                        b.mic.isEnabled = false
+                        b.videoSource.isEnabled = false
+                        try {
+                            TinyAsr.download(applicationContext, code) { b.play.text = getString(R.string.tiny_progress, it) }
+                            toast(getString(R.string.tiny_ready))
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { toast(getString(R.string.voice_transcription_error, e.message?.take(80))) }
+                        finally {
+                            b.play.setText(R.string.v2_play)
+                            b.play.isEnabled = !CaptionService.running && Build.VERSION.SDK_INT >= 29
+                            b.mic.isEnabled = !CaptionService.running
+                            b.videoSource.isEnabled = !CaptionService.running
+                        }
+                    }
+                }.show()
+            return
+        }
+        if (!tiny && App.prefs.asrApiKey.isBlank() &&
+            App.prefs.asrBaseUrl.trim().trimEnd('/') == "https://api.openai.com/v1") {
             b.asr.performClick()
             return
         }
         playback = internal
+        fun requestAudio() {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                permission.launch(Manifest.permission.RECORD_AUDIO) else authorize()
+        }
+        // Only skip our own repeat notice for local playback. Never skip Android consent.
+        val localNotice = "subtitle.notice." + App.prefs.engine
+        if (internal && tiny && config.store.getBoolean(localNotice, false)) return requestAudio()
         MaterialAlertDialogBuilder(this).setTitle(if (internal) R.string.v2_play else R.string.v2_microphone)
-            .setMessage(getString(R.string.v2_audio_intro) + "\n" + getString(R.string.v2_caption_stop_hint))
+            .setMessage((if (tiny) getString(R.string.tiny_intro, LANG_DISPLAY[code] ?: code)
+                else getString(R.string.v2_audio_intro)) + "\n" + getString(if (internal) R.string.video_notice else R.string.v2_caption_stop_hint))
             .setPositiveButton(R.string.v2_caption_start) { _, _ ->
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-                    permission.launch(Manifest.permission.RECORD_AUDIO) else authorize()
+                if (internal && tiny) config.store.edit().putBoolean(localNotice, true).apply()
+                requestAudio()
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
@@ -256,10 +341,21 @@ class CenterActivity : BaseActivity() {
     private fun startAudio(grant: Intent?) {
         val intent = Intent(this, CaptionService::class.java).setAction(if (grant != null) "playback" else "mic")
         if (grant != null) intent.putExtra("grant", grant)
-        runCatching { startForegroundService(intent) }.onFailure { toast(getString(R.string.v2_caption_error)) }
+        runCatching { startForegroundService(intent) }
+            .onSuccess { if (this.intent.getBooleanExtra("video_quick", false)) finish() }
+            .onFailure { toast(getString(R.string.v2_caption_error)) }
     }
 
     private fun update() {
+        b.captionContext.isEnabled = config.contextual
+        b.captionContext.isChecked = config.captionContext
+        val tiny = App.prefs.useTinyAsr
+        b.audioIntro.setText(if (tiny) R.string.video_tiny else R.string.video_whisper)
+        b.videoSource.text = LANG_DISPLAY[config.subtitleSource(tiny)] ?: getString(R.string.video_auto)
+        b.videoTarget.text = LANG_DISPLAY[config.subtitleTarget] ?: config.subtitleTarget
+        b.bilingual.isChecked = config.bilingual
+        b.bottom.isChecked = config.bottom
+        preview()
         fun summary(title: Int, value: String) = getString(R.string.v2_status, getString(title), value)
         b.reply.text = summary(R.string.v2_reply, LANG_DISPLAY[config.reply] ?: config.reply)
         b.tone.text = summary(R.string.v2_tone, tones[config.store.getInt("tone", 0)])

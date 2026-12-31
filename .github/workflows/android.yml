@@ -169,9 +169,8 @@ jobs:
           #   修掉权限位之后，它才第一次显形。）
           #
           # 新判据用 **mapping.txt**，不去猜哪些名字该留、也不定死数字阈值：
-          #   ① 保留原名的自有类**只能**是清单组件或 Application。
-          #      出现任何别的东西，说明 keep 规则放太宽、逻辑被暴露。
-          #   ② 真正含逻辑的包（api / util / overlay）必须一个都不出现在保留名单里。
+          #   ① 允许清单组件、Application 和下方逐一列出的 JNI、XML 入口。
+          #   ② 其余 api / util / overlay 类必须混淆。
           #      这一条是实质判据 —— v1.17.0 那种"类名与包结构全原样可见"的包，
           #      api.BaiduTranslator 等一定会在这份名单里，当场被抓。
           #   ③ 被重命名的自有类**数量级**要够（> 100 是宽松下限，实测 439）。
@@ -188,7 +187,7 @@ jobs:
           KEPT_N=$(printf '%s\n' "$KEPT" | grep -c . || true)
 
           echo "自有类：被重命名 $RENAMED 个，保留原名 $KEPT_N 个"
-          echo "--- 保留原名的类（应全部是清单组件）---"
+          echo "--- 保留原名的类 ---"
           printf '%s\n' "$KEPT"
 
           if [ "$RENAMED" -lt 100 ]; then
@@ -196,7 +195,17 @@ jobs:
             exit 1
           fi
 
-          # 判据 ②：含逻辑的包不得出现在保留名单里
+          # JNI 按全名绑定，activity_center.xml 按全名加载自定义 View。
+          JNI=com.hunter.screentranslator.api.TinyAsrNative
+          VIEW=com.hunter.screentranslator.overlay.VideoSubtitleView
+          for ENTRY in "$JNI" "$VIEW"; do
+            if ! grep -Fxq "$ENTRY" <<< "$KEPT"; then
+              echo "::error::运行入口未保留原名：$ENTRY"
+              exit 1
+            fi
+          done
+          KEPT=$(printf '%s\n' "$KEPT" | grep -Fvx -e "$JNI" -e "$VIEW" || true)
+          # 判据 ②：含逻辑的包不得出现在剩余保留名单里
           if printf '%s\n' "$KEPT" | grep -qE '\.(api|util|overlay)\.'; then
             echo "::error::以下含逻辑的类未被混淆，检查 proguard-rules.pro 的 keep 规则："
             printf '%s\n' "$KEPT" | grep -E '\.(api|util|overlay)\.'
@@ -211,7 +220,7 @@ jobs:
             exit 1
           fi
 
-          echo "✅ 混淆已生效（$RENAMED 个类被重命名，保留的 $KEPT_N 个均为清单必需组件）"
+          echo "✅ 混淆已生效（$RENAMED 个类被重命名，保留 $KEPT_N 个入口）"
 
       - name: Summary
         run: |
